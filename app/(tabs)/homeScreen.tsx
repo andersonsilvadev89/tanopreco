@@ -276,6 +276,13 @@ export default function HomeScreen() {
   const stickyOffersSectionEndOffsetRef = useRef<number | null>(null);
   const [stickyOffersHeader, setStickyOffersHeader] = useState<React.ReactNode | null>(null);
   const [stickyOffersHeaderVisible, setStickyOffersHeaderVisible] = useState(false);
+  const stickyDestaquesHeaderEnabledRef = useRef(false);
+  const stickyDestaquesHeaderScreenYRef = useRef<number | null>(null);
+  const stickyDestaquesSectionBottomScreenYRef = useRef<number | null>(null);
+  const stickyDestaquesHeaderOffsetRef = useRef<number | null>(null);
+  const stickyDestaquesSectionEndOffsetRef = useRef<number | null>(null);
+  const [stickyDestaquesHeader, setStickyDestaquesHeader] = useState<React.ReactNode | null>(null);
+  const [stickyDestaquesHeaderVisible, setStickyDestaquesHeaderVisible] = useState(false);
 
   const filtrosVisiveis = mostrarFiltrosManual;
   const mostrarBotaoFiltro = !filtrosVisiveis || painelFiltroForaDaTela;
@@ -744,6 +751,9 @@ export default function HomeScreen() {
         })),
     [produtosOrdenados, empresas]
   );
+  const destaquesStickyLayoutVersion = produtosDestaqueNoticias
+    .map((produto) => produto.id)
+    .join(",");
 
   const handleDestaquePress = useCallback(
     (produto: any) => {
@@ -975,6 +985,35 @@ export default function HomeScreen() {
     atualizarVisibilidadeHeaderOfertas();
   }, [atualizarVisibilidadeHeaderOfertas]);
 
+  const atualizarVisibilidadeHeaderDestaques = useCallback(() => {
+    const headerOffset = stickyDestaquesHeaderOffsetRef.current;
+    const sectionEndOffset = stickyDestaquesSectionEndOffsetRef.current;
+    const shouldShow =
+      stickyDestaquesHeaderEnabledRef.current &&
+      headerOffset !== null &&
+      sectionEndOffset !== null &&
+      scrollOffsetYRef.current >= headerOffset &&
+      scrollOffsetYRef.current < sectionEndOffset;
+
+    setStickyDestaquesHeaderVisible((visible) => (visible === shouldShow ? visible : shouldShow));
+  }, []);
+
+  const atualizarLimitesHeaderDestaques = useCallback(() => {
+    const listTopScreenY = stickyOffersListTopScreenYRef.current;
+    const headerScreenY = stickyDestaquesHeaderScreenYRef.current;
+    const sectionBottomScreenY = stickyDestaquesSectionBottomScreenYRef.current;
+
+    if (listTopScreenY === null || headerScreenY === null || sectionBottomScreenY === null) {
+      return;
+    }
+
+    stickyDestaquesHeaderOffsetRef.current =
+      scrollOffsetYRef.current + headerScreenY - listTopScreenY;
+    stickyDestaquesSectionEndOffsetRef.current =
+      scrollOffsetYRef.current + sectionBottomScreenY - listTopScreenY;
+    atualizarVisibilidadeHeaderDestaques();
+  }, [atualizarVisibilidadeHeaderDestaques]);
+
   const handleStickyOffersHeaderChange = useCallback(
     (header: React.ReactNode | null) => {
       stickyOffersHeaderEnabledRef.current = header !== null;
@@ -1003,18 +1042,48 @@ export default function HomeScreen() {
     [atualizarLimitesHeaderOfertas]
   );
 
+  const handleStickyDestaquesHeaderChange = useCallback(
+    (header: React.ReactNode | null) => {
+      stickyDestaquesHeaderEnabledRef.current = header !== null;
+      setStickyDestaquesHeader(header);
+
+      if (!header) {
+        stickyDestaquesHeaderScreenYRef.current = null;
+        stickyDestaquesSectionBottomScreenYRef.current = null;
+        stickyDestaquesHeaderOffsetRef.current = null;
+        stickyDestaquesSectionEndOffsetRef.current = null;
+        setStickyDestaquesHeaderVisible(false);
+        return;
+      }
+
+      atualizarVisibilidadeHeaderDestaques();
+    },
+    [atualizarVisibilidadeHeaderDestaques]
+  );
+
+  const handleStickyDestaquesHeaderPosition = useCallback(
+    (headerY: number, sectionBottomY: number) => {
+      stickyDestaquesHeaderScreenYRef.current = headerY;
+      stickyDestaquesSectionBottomScreenYRef.current = sectionBottomY;
+      atualizarLimitesHeaderDestaques();
+    },
+    [atualizarLimitesHeaderDestaques]
+  );
+
   const handleListaViewportLayout = useCallback(() => {
     listaViewportRef.current?.measureInWindow((_x, y) => {
       stickyOffersListTopScreenYRef.current = y;
       atualizarLimitesHeaderOfertas();
+      atualizarLimitesHeaderDestaques();
     });
-  }, [atualizarLimitesHeaderOfertas]);
+  }, [atualizarLimitesHeaderDestaques, atualizarLimitesHeaderOfertas]);
 
   const handleScrollLista = useCallback(
     (event: any) => {
       const offsetY = event.nativeEvent.contentOffset.y ?? 0;
       scrollOffsetYRef.current = offsetY;
       atualizarVisibilidadeHeaderOfertas();
+      atualizarVisibilidadeHeaderDestaques();
 
       if (!filtrosVisiveis) {
         if (!painelFiltroForaDaTelaRef.current) {
@@ -1032,7 +1101,12 @@ export default function HomeScreen() {
         setPainelFiltroForaDaTela(foraDaTela);
       }
     },
-    [atualizarVisibilidadeHeaderOfertas, filtrosVisiveis, alturaPainelFiltro]
+    [
+      atualizarVisibilidadeHeaderDestaques,
+      atualizarVisibilidadeHeaderOfertas,
+      filtrosVisiveis,
+      alturaPainelFiltro,
+    ]
   );
 
   return (
@@ -1329,6 +1403,9 @@ export default function HomeScreen() {
                     onInstagram={openInstagramProfile}
                     onWhatsApp={openWhatsApp}
                     userLocation={userLocation}
+                    onStickyHeaderChange={handleStickyDestaquesHeaderChange}
+                    onStickyHeaderPosition={handleStickyDestaquesHeaderPosition}
+                    stickyLayoutVersion={destaquesStickyLayoutVersion}
                   />
                   <Text style={styles.listTitle}>{tituloDaLista}</Text>
                 </>
@@ -1341,6 +1418,14 @@ export default function HomeScreen() {
                 </View>
               }
             />
+            {stickyDestaquesHeaderVisible && stickyDestaquesHeader && (
+              <View
+                pointerEvents="box-none"
+                style={styles.stickyDestaquesHeaderContainer}
+              >
+                {stickyDestaquesHeader}
+              </View>
+            )}
             {stickyOffersHeaderVisible && stickyOffersHeader && (
               <View
                 pointerEvents="box-none"
@@ -1570,6 +1655,14 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   stickyOffersHeaderContainer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 8,
+  },
+  stickyDestaquesHeaderContainer: {
     position: "absolute",
     top: 0,
     left: 0,

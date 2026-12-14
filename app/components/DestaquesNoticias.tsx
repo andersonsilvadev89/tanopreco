@@ -1,13 +1,24 @@
-import React, { useCallback, useEffect, useRef, useState, memo } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FlatList,
+  LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { BRAND_COLORS } from "@/constants/BrandColors";
 import { ProductCardBase } from "./ProductCardBase";
 import AdCard from "./AdCard";
+import AdCardLargo from "./AdCardLargo";
 
 const CARD_WIDTH = 175;
 const PRODUTOS_POR_ADCARD = 3;
+
+type ProdutoDestaqueVerticalItem =
+  | { type: "products"; id: string; items: ProdutoDestaque[] }
+  | { type: "ad"; id: string };
 
 interface ProdutoDestaque {
   id: string;
@@ -35,66 +46,167 @@ interface DestaquesNoticiasProps {
   onInstagram: (username: string | undefined) => void;
   onWhatsApp: (telefone: string | undefined) => void;
   userLocation: { latitude: number; longitude: number } | null;
+  onStickyHeaderChange?: (header: React.ReactNode | null) => void;
+  onStickyHeaderPosition?: (headerY: number, sectionBottomY: number) => void;
+  stickyLayoutVersion?: string | number;
 }
 
 function DestaquesNoticiasComponent({
   produtos,
   onProdutoPress,
   userLocation,
+  onStickyHeaderChange,
+  onStickyHeaderPosition,
+  stickyLayoutVersion,
 }: DestaquesNoticiasProps) {
-  const [scrollX, setScrollX] = useState(0);
-  const [larguraViewport, setLarguraViewport] = useState(0);
-  const [larguraConteudo, setLarguraConteudo] = useState(0);
-  const scrollXRef = useRef(0);
-  const prevIdsRef = useRef("");
+  const [modoVisualizacao, setModoVisualizacao] = useState<"horizontal" | "vertical">(
+    "horizontal"
+  );
+  const sectionRef = useRef<View>(null);
+  const headerRef = useRef<View>(null);
+  const sectionHeightRef = useRef(0);
+  const produtosVerticais = useMemo(() => {
+    const linhas: ProdutoDestaqueVerticalItem[] = [];
 
-  useEffect(() => {
-    const currentIds = produtos.map((produto) => produto.id).join(",");
-    if (currentIds !== prevIdsRef.current) {
-      prevIdsRef.current = currentIds;
-      scrollXRef.current = 0;
-      setScrollX(0);
+    for (let inicio = 0; inicio < produtos.length; inicio += 4) {
+      const bloco = produtos.slice(inicio, inicio + 4);
+      linhas.push({
+        type: "products",
+        id: `products-${bloco[0].id}`,
+        items: bloco.slice(0, 2),
+      });
+
+      if (bloco.length > 2) {
+        linhas.push({
+          type: "products",
+          id: `products-${bloco[2].id}`,
+          items: bloco.slice(2, 4),
+        });
+      }
+
+      if (inicio + 4 < produtos.length) {
+        linhas.push({ type: "ad", id: `ad-${bloco[bloco.length - 1].id}` });
+      }
     }
+
+    return linhas;
   }, [produtos]);
 
-  const atualizarIndicadores = useCallback((novoScrollX: number) => {
-    scrollXRef.current = novoScrollX;
-    setScrollX(novoScrollX);
-  }, []);
+  const renderProdutoCard = (produto: ProdutoDestaque, vertical = false) => (
+    <ProductCardBase
+      produto={produto}
+      userLocation={userLocation}
+      onCardPress={() => onProdutoPress(produto)}
+      cardStyle={[styles.noticia, vertical && styles.noticiaVertical]}
+      topTag={
+        <View style={styles.seloDestaque}>
+          <Feather name="star" size={10} color={BRAND_COLORS.white} />
+          <Text style={styles.seloDestaqueTexto}>Destaque</Text>
+        </View>
+      }
+    />
+  );
 
-  if (produtos.length === 0) {
-    return null;
-  }
+  const medirPosicaoHeader = useCallback(() => {
+    if (modoVisualizacao !== "vertical" || !onStickyHeaderPosition) return;
 
-  const temOverflow = larguraConteudo > larguraViewport + 1;
-  const mostrarDicaEsquerda = temOverflow && scrollX > 8;
-  const mostrarDicaDireita = temOverflow && scrollX + larguraViewport < larguraConteudo - 8;
+    requestAnimationFrame(() => {
+      headerRef.current?.measureInWindow((_x, headerY) => {
+        sectionRef.current?.measureInWindow((_x, sectionY) => {
+          onStickyHeaderPosition(headerY, sectionY + sectionHeightRef.current);
+        });
+      });
+    });
+  }, [modoVisualizacao, onStickyHeaderPosition]);
+
+  const renderHeaderRow = useCallback(
+    (sticky = false) => (
+      <View
+        ref={sticky ? undefined : headerRef}
+        onLayout={sticky ? undefined : medirPosicaoHeader}
+        style={[styles.headerRow, sticky && styles.stickyHeaderRow]}
+      >
+        <TouchableOpacity
+          style={styles.headerContent}
+          onPress={() =>
+            setModoVisualizacao((modoAtual) =>
+              modoAtual === "horizontal" ? "vertical" : "horizontal"
+            )
+          }
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={`Alternar para visualização ${modoVisualizacao === "horizontal" ? "vertical" : "horizontal"}`}
+        >
+          <View style={styles.titleWrapper}>
+            <Feather name="star" size={16} color={BRAND_COLORS.primaryDark} />
+            <Text style={styles.sectionTitle} numberOfLines={1}>
+              Confira nossas melhores ofertas!
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
+            <Text style={styles.countBadge}>{produtos.length} itens</Text>
+            <View style={styles.viewModeIcon}>
+              <Feather
+                name={modoVisualizacao === "horizontal" ? "arrow-down" : "arrow-right"}
+                size={16}
+                color={BRAND_COLORS.primaryDark}
+              />
+            </View>
+          </View>
+        </TouchableOpacity>
+      </View>
+    ),
+    [medirPosicaoHeader, modoVisualizacao, produtos.length]
+  );
+
+  const handleSectionLayout = (event: LayoutChangeEvent) => {
+    sectionHeightRef.current = event.nativeEvent.layout.height;
+    medirPosicaoHeader();
+  };
+
+  useEffect(() => {
+    if (produtos.length === 0 || modoVisualizacao !== "vertical") {
+      onStickyHeaderChange?.(null);
+      return;
+    }
+
+    onStickyHeaderChange?.(renderHeaderRow(true));
+    medirPosicaoHeader();
+  }, [
+    medirPosicaoHeader,
+    modoVisualizacao,
+    onStickyHeaderChange,
+    onStickyHeaderPosition,
+    produtos.length,
+    renderHeaderRow,
+    stickyLayoutVersion,
+  ]);
+
+  useEffect(
+    () => () => {
+      onStickyHeaderChange?.(null);
+    },
+    [onStickyHeaderChange]
+  );
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.titulo}>Confira nossas melhores ofertas!</Text>
+    <View
+      ref={sectionRef}
+      style={[styles.container, produtos.length === 0 && styles.hidden]}
+      onLayout={handleSectionLayout}
+    >
+      {renderHeaderRow()}
 
-      <View style={styles.scrollWrapper}>
+      {modoVisualizacao === "horizontal" ? (
         <FlatList
           data={produtos}
           keyExtractor={(produto) => produto.id}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.conteudo}
+          contentContainerStyle={styles.listContent}
           renderItem={({ item: produto, index }) => (
             <React.Fragment key={produto.id}>
-              <ProductCardBase
-                produto={produto}
-                userLocation={userLocation}
-                onCardPress={() => onProdutoPress(produto)}
-                cardStyle={styles.noticia}
-                topTag={
-                  <View style={styles.seloDestaque}>
-                    <Feather name="star" size={10} color={BRAND_COLORS.white} />
-                    <Text style={styles.seloDestaqueTexto}>Destaque</Text>
-                  </View>
-                }
-              />
+              {renderProdutoCard(produto)}
               {(index + 1) % PRODUTOS_POR_ADCARD === 0 && <AdCard />}
             </React.Fragment>
           )}
@@ -102,44 +214,31 @@ function DestaquesNoticiasComponent({
           maxToRenderPerBatch={4}
           windowSize={3}
           removeClippedSubviews
-          scrollEventThrottle={16}
-          onScroll={(event) => {
-            scrollXRef.current = event.nativeEvent.contentOffset.x;
-          }}
-          onScrollEndDrag={(event) => atualizarIndicadores(event.nativeEvent.contentOffset.x)}
-          onMomentumScrollEnd={(event) => atualizarIndicadores(event.nativeEvent.contentOffset.x)}
-          onLayout={(event) => setLarguraViewport(event.nativeEvent.layout.width)}
-          onContentSizeChange={(contentWidth) => setLarguraConteudo(contentWidth)}
         />
-
-        {mostrarDicaEsquerda && (
-          <View pointerEvents="none" style={[styles.dicaLateral, styles.dicaEsquerda]}>
-            <LinearGradient
-              colors={["rgba(248, 250, 255, 0.96)", "rgba(248, 250, 255, 0)"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={styles.fade}
-            />
-            <View style={styles.bolhaSeta}>
-              <Feather name="chevron-left" size={25} color={BRAND_COLORS.primaryDark} />
-            </View>
-          </View>
-        )}
-
-        {mostrarDicaDireita && (
-          <View pointerEvents="none" style={[styles.dicaLateral, styles.dicaDireita]}>
-            <LinearGradient
-              colors={["rgba(248, 250, 255, 0)", "rgba(248, 250, 255, 0.96)"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={styles.fade}
-            />
-            <View style={styles.bolhaSeta}>
-              <Feather name="chevron-right" size={25} color={BRAND_COLORS.primaryDark} />
-            </View>
-          </View>
-        )}
-      </View>
+      ) : (
+        <FlatList
+          data={produtosVerticais}
+          keyExtractor={(item) => item.id}
+          scrollEnabled={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.verticalListContent}
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={5}
+          renderItem={({ item }) =>
+            item.type === "ad" ? (
+              <AdCardLargo />
+            ) : (
+              <View key={item.id} style={styles.verticalProductRow}>
+                {item.items.map((produto) => (
+                  <React.Fragment key={produto.id}>{renderProdutoCard(produto, true)}</React.Fragment>
+                ))}
+                {item.items.length === 1 && <View style={styles.verticalCardSpacer} />}
+              </View>
+            )
+          }
+        />
+      )}
     </View>
   );
 }
@@ -148,22 +247,87 @@ export const DestaquesNoticias = memo(DestaquesNoticiasComponent);
 
 const styles = StyleSheet.create({
   container: {
-    marginTop: 20,
+    marginTop: 18,
     marginBottom: 8,
   },
-  titulo: {
-    marginHorizontal: 12,
+  hidden: {
+    display: "none",
+  },
+  headerRow: {
     marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  stickyHeaderRow: {
+    marginBottom: 0,
+    paddingVertical: 8,
+    backgroundColor: BRAND_COLORS.surfaceSoft,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BRAND_COLORS.border,
+  },
+  headerContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  titleWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+    flexShrink: 1,
+  },
+  sectionTitle: {
     color: "#063494",
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "800",
+    flexShrink: 1,
   },
-  scrollWrapper: {
-    position: "relative",
+  countBadge: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: BRAND_COLORS.primaryDark,
+    backgroundColor: "rgba(10, 79, 203, 0.12)",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
   },
-  conteudo: {
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  viewModeIcon: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.border,
+    backgroundColor: BRAND_COLORS.surface,
+  },
+  listContent: {
     paddingHorizontal: 4,
     paddingBottom: 4,
+  },
+  verticalListContent: {
+    paddingHorizontal: 4,
+    paddingBottom: 4,
+  },
+  verticalProductRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 10,
+  },
+  noticiaVertical: {
+    width: 0,
+    flex: 1,
+    marginRight: 0,
+  },
+  verticalCardSpacer: {
+    flex: 1,
   },
   noticia: {
     width: CARD_WIDTH,
@@ -195,33 +359,5 @@ const styles = StyleSheet.create({
     color: BRAND_COLORS.white,
     fontSize: 10,
     fontWeight: "800",
-  },
-  dicaLateral: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    width: 38,
-    justifyContent: "center",
-    zIndex: 4,
-  },
-  dicaEsquerda: {
-    left: 0,
-    alignItems: "flex-start",
-  },
-  dicaDireita: {
-    right: 0,
-    alignItems: "flex-end",
-  },
-  fade: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  bolhaSeta: {
-    marginHorizontal: 6,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "transparent",
-    justifyContent: "center",
-    alignItems: "center",
   },
 });
