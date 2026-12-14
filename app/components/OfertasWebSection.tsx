@@ -4,6 +4,7 @@ import {
   Text,
   FlatList,
   Image,
+  LayoutChangeEvent,
   TouchableOpacity,
   StyleSheet,
   Linking,
@@ -15,6 +16,7 @@ import { ref, onValue } from "firebase/database";
 import { database } from "../../firebaseConfig";
 import { BRAND_COLORS } from "@/constants/BrandColors";
 import AdCard from "./AdCard";
+import { ProductDetailsModal } from "./ProductDetailsModal";
 
 const PRODUTOS_POR_ADCARD = 3;
 
@@ -225,6 +227,10 @@ export function OfertasWebSection({
   const [ofertas, setOfertas] = useState<OfertaWeb[]>([]);
   const [unidadesPorLoja, setUnidadesPorLoja] = useState<Record<string, UnidadeLoja[]>>({});
   const [carregando, setCarregando] = useState(true);
+  const [ofertaSelecionada, setOfertaSelecionada] = useState<OfertaWeb | null>(null);
+  const [alturaImagemModal, setAlturaImagemModal] = useState(220);
+  const [larguraModal, setLarguraModal] = useState(0);
+  const [dimensoesImagemModal, setDimensoesImagemModal] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
     const ofertasRef = ref(database, "ofertasMonitoradas");
@@ -332,6 +338,34 @@ export function OfertasWebSection({
     }
   };
 
+  const handleModalLayout = (event: LayoutChangeEvent) => {
+    const { width } = event.nativeEvent.layout;
+    setLarguraModal((larguraAtual) => (larguraAtual === width ? larguraAtual : width));
+    if (dimensoesImagemModal) {
+      setAlturaImagemModal(Math.min(width * (dimensoesImagemModal.height / dimensoesImagemModal.width), 600));
+    }
+  };
+
+  const handleImagemModalCarregada = (event: any) => {
+    const { width, height } = event.nativeEvent.source ?? {};
+    if (!width || !height) return;
+
+    setDimensoesImagemModal({ width, height });
+    if (larguraModal) {
+      setAlturaImagemModal(Math.min(larguraModal * (height / width), 600));
+    }
+  };
+
+  const formatarDataOferta = (data?: string) => {
+    if (!data) return null;
+    const timestamp = Date.parse(data);
+    return Number.isNaN(timestamp) ? data : new Date(timestamp).toLocaleString("pt-BR");
+  };
+
+  const dataAtualizacaoOferta = ofertaSelecionada
+    ? formatarDataOferta(ofertaSelecionada.atualizadoEm)
+    : null;
+
   if (carregando) {
     return (
       <View style={styles.loadingBox}>
@@ -375,33 +409,45 @@ export function OfertasWebSection({
           return (
             <React.Fragment key={item.id}>
               <View style={styles.card}>
-                <View style={styles.webTag}>
-                  <Text style={styles.webTagText}>Preço na Web</Text>
-                </View>
-
-                {item.imagemUrl ? (
-                  <Image source={{ uri: item.imagemUrl }} style={styles.image} resizeMode="contain" />
-                ) : (
-                  <View style={[styles.image, styles.imagePlaceholder]}>
-                    <Feather name="shopping-bag" size={24} color={BRAND_COLORS.textMuted} />
+                <TouchableOpacity
+                  style={styles.cardInfo}
+                  onPress={() => {
+                    setOfertaSelecionada(item);
+                    setAlturaImagemModal(220);
+                    setLarguraModal(0);
+                    setDimensoesImagemModal(null);
+                  }}
+                  activeOpacity={0.85}
+                  accessibilityLabel={`Ver detalhes de ${item.descricao}`}
+                >
+                  <View style={styles.webTag}>
+                    <Text style={styles.webTagText}>Preço na Web</Text>
                   </View>
-                )}
 
-                <Text style={styles.descricao} numberOfLines={2}>
-                  {item.descricao}
-                </Text>
+                  {item.imagemUrl ? (
+                    <Image source={{ uri: item.imagemUrl }} style={styles.image} resizeMode="contain" />
+                  ) : (
+                    <View style={[styles.image, styles.imagePlaceholder]}>
+                      <Feather name="shopping-bag" size={24} color={BRAND_COLORS.textMuted} />
+                    </View>
+                  )}
 
-                <Text style={styles.preco}>{item.preco}</Text>
-
-                <Text style={styles.lojaNome} numberOfLines={1}>
-                  {item.nomeLoja}
-                </Text>
-
-                {proxima && (
-                  <Text style={styles.distanciaTexto} numberOfLines={1}>
-                    ≈ {proxima.distanciaKm.toFixed(1)} km • {proxima.unidade.nome}
+                  <Text style={styles.descricao} numberOfLines={2}>
+                    {item.descricao}
                   </Text>
-                )}
+
+                  <Text style={styles.preco}>{item.preco}</Text>
+
+                  <Text style={styles.lojaNome} numberOfLines={1}>
+                    {item.nomeLoja}
+                  </Text>
+
+                  {proxima && (
+                    <Text style={styles.distanciaTexto} numberOfLines={1}>
+                      ≈ {proxima.distanciaKm.toFixed(1)} km • {proxima.unidade.nome}
+                    </Text>
+                  )}
+                </TouchableOpacity>
 
                 <View style={styles.botoesRow}>
                   <TouchableOpacity
@@ -446,6 +492,60 @@ export function OfertasWebSection({
           );
         }}
       />
+
+      {ofertaSelecionada && (
+        <ProductDetailsModal
+          visible
+          onClose={() => setOfertaSelecionada(null)}
+          onCardLayout={handleModalLayout}
+          onImageLoad={handleImagemModalCarregada}
+          title={ofertaSelecionada.descricao}
+          price={ofertaSelecionada.preco}
+          imageUrl={ofertaSelecionada.imagemUrl || null}
+          imageHeight={alturaImagemModal}
+          placeholderText="Imagem do produto indisponível"
+          imageOverlay={
+            <View style={styles.modalWebTag}>
+              <Text style={styles.modalWebTagText}>Preço na Web</Text>
+            </View>
+          }
+          footer={
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.modalSiteButton}
+                onPress={() => abrirLinkExterno(ofertaSelecionada.urlProduto)}
+                activeOpacity={0.85}
+              >
+                <Feather name="external-link" size={16} color={BRAND_COLORS.white} />
+                <Text style={styles.modalSiteButtonText}>Ver no site da loja</Text>
+              </TouchableOpacity>
+            </View>
+          }
+        >
+          <Text style={styles.modalDetail}>
+            <Text style={styles.modalDetailLabel}>Loja: </Text>
+            {ofertaSelecionada.nomeLoja}
+          </Text>
+          {!!ofertaSelecionada.cidade && (
+            <Text style={styles.modalDetail}>
+              <Text style={styles.modalDetailLabel}>Cidade: </Text>
+              {ofertaSelecionada.cidade}
+            </Text>
+          )}
+          {!!ofertaSelecionada.categoria && (
+            <Text style={styles.modalDetail}>
+              <Text style={styles.modalDetailLabel}>Categoria: </Text>
+              {ofertaSelecionada.categoria}
+            </Text>
+          )}
+          {!!dataAtualizacaoOferta && (
+            <Text style={styles.modalDetail}>
+              <Text style={styles.modalDetailLabel}>Atualizado em: </Text>
+              {dataAtualizacaoOferta}
+            </Text>
+          )}
+        </ProductDetailsModal>
+      )}
 
       <View style={styles.disclaimerBox}>
         <Feather name="info" size={12} color={BRAND_COLORS.textMuted} style={styles.disclaimerIcon} />
@@ -506,6 +606,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BRAND_COLORS.border,
     elevation: 2,
+  },
+  cardInfo: {
+    alignSelf: "stretch",
   },
   webTag: {
     alignSelf: "flex-start",
@@ -611,5 +714,46 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 14,
     color: BRAND_COLORS.textMuted,
+  },
+  modalWebTag: {
+    position: "absolute",
+    left: 12,
+    top: 12,
+    backgroundColor: "rgba(10, 79, 203, 0.9)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  modalWebTagText: {
+    color: BRAND_COLORS.white,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  modalDetail: {
+    fontSize: 14,
+    color: BRAND_COLORS.text,
+    marginTop: 6,
+  },
+  modalDetailLabel: {
+    fontWeight: "700",
+  },
+  modalFooter: {
+    padding: 12,
+    borderTopWidth: 1,
+    borderTopColor: BRAND_COLORS.border,
+  },
+  modalSiteButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: BRAND_COLORS.primary,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  modalSiteButtonText: {
+    color: BRAND_COLORS.white,
+    fontSize: 14,
+    fontWeight: "700",
   },
 });
