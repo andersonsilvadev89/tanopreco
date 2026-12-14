@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -16,9 +16,14 @@ import { ref, onValue } from "firebase/database";
 import { database } from "../../firebaseConfig";
 import { BRAND_COLORS } from "@/constants/BrandColors";
 import AdCard from "./AdCard";
+import AdCardLargo from "./AdCardLargo";
 import { ProductDetailsModal } from "./ProductDetailsModal";
 
 const PRODUTOS_POR_ADCARD = 3;
+
+type OfertaWebVerticalItem =
+  | { type: "products"; id: string; items: OfertaWeb[] }
+  | { type: "ad"; id: string };
 
 export interface UnidadeLoja {
   nome: string;
@@ -47,10 +52,13 @@ interface OfertasWebSectionProps {
   ordenacaoManual: boolean;
   onVerNoMapa?: (local: { latitude: number; longitude: number; nome: string }) => void;
   onReivindicarLoja?: (nomeLoja: string) => void;
+  onStickyHeaderChange?: (header: React.ReactNode | null) => void;
+  onStickyHeaderPosition?: (headerY: number, sectionBottomY: number) => void;
+  stickyLayoutVersion?: string | number;
 }
 
-function normalizarTexto(texto: string) {
-  return texto
+function normalizarTexto(texto: unknown) {
+  return String(texto ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
@@ -187,8 +195,16 @@ function getUnidadeMaisProxima(
   return { unidade: maisProxima, distanciaKm: menorDistancia };
 }
 
-function parsePreco(preco: string) {
-  const limpo = preco.replace("R$", "").replace(/\./g, "").replace(",", ".").trim();
+function parsePreco(preco: unknown) {
+  if (typeof preco === "number") {
+    return Number.isFinite(preco) ? preco : Infinity;
+  }
+
+  const limpo = String(preco ?? "")
+    .replace("R$", "")
+    .replace(/\./g, "")
+    .replace(",", ".")
+    .trim();
   const num = parseFloat(limpo);
   return Number.isNaN(num) ? Infinity : num;
 }
@@ -223,14 +239,21 @@ export function OfertasWebSection({
   ordenacaoManual,
   onVerNoMapa,
   onReivindicarLoja,
+  onStickyHeaderChange,
+  onStickyHeaderPosition,
+  stickyLayoutVersion,
 }: OfertasWebSectionProps) {
   const [ofertas, setOfertas] = useState<OfertaWeb[]>([]);
   const [unidadesPorLoja, setUnidadesPorLoja] = useState<Record<string, UnidadeLoja[]>>({});
   const [carregando, setCarregando] = useState(true);
   const [ofertaSelecionada, setOfertaSelecionada] = useState<OfertaWeb | null>(null);
+  const [modoVisualizacao, setModoVisualizacao] = useState<"horizontal" | "vertical">("horizontal");
   const [alturaImagemModal, setAlturaImagemModal] = useState(220);
   const [larguraModal, setLarguraModal] = useState(0);
   const [dimensoesImagemModal, setDimensoesImagemModal] = useState<{ width: number; height: number } | null>(null);
+  const sectionRef = useRef<View>(null);
+  const headerRef = useRef<View>(null);
+  const sectionHeightRef = useRef(0);
 
   useEffect(() => {
     const ofertasRef = ref(database, "ofertasMonitoradas");
@@ -330,6 +353,39 @@ export function OfertasWebSection({
     [ofertasFiltradas]
   );
 
+  const tituloSecao = termoBusca.trim()
+    ? "Encontrado em sites locais"
+    : categoriaSelecionada
+      ? `Na Web (${categoriaSelecionada})`
+      : "Monitorado na Web (Região)";
+
+  const ofertasVerticais = useMemo(() => {
+    const linhas: OfertaWebVerticalItem[] = [];
+
+    for (let inicio = 0; inicio < ofertasFiltradas.length; inicio += 4) {
+      const bloco = ofertasFiltradas.slice(inicio, inicio + 4);
+      linhas.push({
+        type: "products",
+        id: `products-${bloco[0].id}`,
+        items: bloco.slice(0, 2),
+      });
+
+      if (bloco.length > 2) {
+        linhas.push({
+          type: "products",
+          id: `products-${bloco[2].id}`,
+          items: bloco.slice(2, 4),
+        });
+      }
+
+      if (inicio + 4 < ofertasFiltradas.length) {
+        linhas.push({ type: "ad", id: `ad-${bloco[bloco.length - 1].id}` });
+      }
+    }
+
+    return linhas;
+  }, [ofertasFiltradas]);
+
   const abrirLinkExterno = async (url: string) => {
     try {
       await Linking.openURL(url);
@@ -366,6 +422,173 @@ export function OfertasWebSection({
     ? formatarDataOferta(ofertaSelecionada.atualizadoEm)
     : null;
 
+  const medirPosicaoHeader = useCallback(() => {
+    if (modoVisualizacao !== "vertical" || !onStickyHeaderPosition) return;
+
+    requestAnimationFrame(() => {
+      headerRef.current?.measureInWindow((_x, headerY) => {
+        sectionRef.current?.measureInWindow((_x, sectionY) => {
+          onStickyHeaderPosition(headerY, sectionY + sectionHeightRef.current);
+        });
+      });
+    });
+  }, [modoVisualizacao, onStickyHeaderPosition]);
+
+  const renderOfertaCard = (item: OfertaWeb, vertical = false) => {
+    const proxima = getUnidadeMaisProxima(unidadesPorLoja[item.lojaId], userLocation);
+
+    return (
+      <View style={[styles.card, vertical && styles.verticalCard]}>
+        <TouchableOpacity
+          style={styles.cardInfo}
+          onPress={() => {
+            setOfertaSelecionada(item);
+            setAlturaImagemModal(220);
+            setLarguraModal(0);
+            setDimensoesImagemModal(null);
+          }}
+          activeOpacity={0.85}
+          accessibilityLabel={`Ver detalhes de ${item.descricao}`}
+        >
+          <View style={styles.webTag}>
+            <Text style={styles.webTagText}>Preço na Web</Text>
+          </View>
+
+          {item.imagemUrl ? (
+            <Image source={{ uri: item.imagemUrl }} style={styles.image} resizeMode="contain" />
+          ) : (
+            <View style={[styles.image, styles.imagePlaceholder]}>
+              <Feather name="shopping-bag" size={24} color={BRAND_COLORS.textMuted} />
+            </View>
+          )}
+
+          <Text style={styles.descricao} numberOfLines={2}>
+            {item.descricao}
+          </Text>
+
+          <Text style={styles.preco}>{item.preco}</Text>
+
+          <Text style={styles.lojaNome} numberOfLines={1}>
+            {item.nomeLoja}
+          </Text>
+
+          {proxima && (
+            <Text style={styles.distanciaTexto} numberOfLines={1}>
+              ≈ {proxima.distanciaKm.toFixed(1)} km • {proxima.unidade.nome}
+            </Text>
+          )}
+        </TouchableOpacity>
+
+        <View style={styles.botoesRow}>
+          <TouchableOpacity
+            style={styles.verSiteButton}
+            onPress={() => abrirLinkExterno(item.urlProduto)}
+            activeOpacity={0.85}
+          >
+            <Feather name="external-link" size={12} color={BRAND_COLORS.white} />
+            <Text style={styles.verSiteText}>Site</Text>
+          </TouchableOpacity>
+
+          {proxima && onVerNoMapa && (
+            <TouchableOpacity
+              style={styles.rotaButton}
+              onPress={() =>
+                onVerNoMapa({
+                  latitude: proxima.unidade.latitude,
+                  longitude: proxima.unidade.longitude,
+                  nome: `${item.nomeLoja} - ${proxima.unidade.nome}`,
+                })
+              }
+              activeOpacity={0.85}
+            >
+              <Feather name="map-pin" size={12} color={BRAND_COLORS.white} />
+              <Text style={styles.verSiteText}>Mapa</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {onReivindicarLoja && (
+          <TouchableOpacity
+            style={styles.reivindicarButton}
+            onPress={() => onReivindicarLoja(item.nomeLoja)}
+          >
+            <Text style={styles.reivindicarText}>É sua loja? Reivindicar</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
+  const renderHeaderRow = useCallback(
+    (sticky = false) => (
+      <View
+        ref={sticky ? undefined : headerRef}
+        onLayout={sticky ? undefined : medirPosicaoHeader}
+        style={[styles.headerRow, sticky && styles.stickyHeaderRow]}
+      >
+        <TouchableOpacity
+          style={styles.headerTapArea}
+          onPress={() =>
+            setModoVisualizacao((modoAtual) =>
+              modoAtual === "horizontal" ? "vertical" : "horizontal"
+            )
+          }
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={`Alternar para visualização ${modoVisualizacao === "horizontal" ? "vertical" : "horizontal"}`}
+        >
+          <View style={styles.titleWrapper}>
+            <Feather name="globe" size={16} color={BRAND_COLORS.primaryDark} />
+            <Text style={styles.sectionTitle} numberOfLines={1}>
+              {tituloSecao}
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
+            <Text style={styles.countBadge}>{ofertasFiltradas.length} itens</Text>
+            <View style={styles.viewModeIcon}>
+              <Feather
+                name={modoVisualizacao === "horizontal" ? "arrow-down" : "arrow-right"}
+                size={16}
+                color={BRAND_COLORS.primaryDark}
+              />
+            </View>
+          </View>
+        </TouchableOpacity>
+      </View>
+    ),
+    [medirPosicaoHeader, modoVisualizacao, ofertasFiltradas.length, tituloSecao]
+  );
+
+  const handleSectionLayout = (event: LayoutChangeEvent) => {
+    sectionHeightRef.current = event.nativeEvent.layout.height;
+    medirPosicaoHeader();
+  };
+
+  useEffect(() => {
+    if (carregando || ofertasFiltradas.length === 0 || modoVisualizacao !== "vertical") {
+      onStickyHeaderChange?.(null);
+      return;
+    }
+
+    onStickyHeaderChange?.(renderHeaderRow(true));
+    medirPosicaoHeader();
+  }, [
+    carregando,
+    medirPosicaoHeader,
+    modoVisualizacao,
+    ofertasFiltradas.length,
+    onStickyHeaderChange,
+    renderHeaderRow,
+    stickyLayoutVersion,
+  ]);
+
+  useEffect(
+    () => () => {
+      onStickyHeaderChange?.(null);
+    },
+    [onStickyHeaderChange]
+  );
+
   if (carregando) {
     return (
       <View style={styles.loadingBox}>
@@ -378,120 +601,57 @@ export function OfertasWebSection({
     return null;
   }
 
-  const tituloSecao = termoBusca.trim()
-    ? "Encontrado em sites locais"
-    : categoriaSelecionada
-      ? `Na Web (${categoriaSelecionada})`
-      : "Monitorado na Web (Região)";
-
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <View style={styles.titleWrapper}>
-          <Feather name="globe" size={16} color={BRAND_COLORS.primaryDark} />
-          <Text style={styles.sectionTitle}>{tituloSecao}</Text>
-        </View>
-        <Text style={styles.countBadge}>{ofertasFiltradas.length} itens</Text>
-      </View>
+    <View
+      ref={sectionRef}
+      style={styles.container}
+      onLayout={handleSectionLayout}
+    >
+      {renderHeaderRow()}
 
-      <FlatList
-        data={ofertasFiltradas}
-        keyExtractor={(item) => item.id}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        initialNumToRender={8}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        renderItem={({ item, index }) => {
-          const proxima = getUnidadeMaisProxima(unidadesPorLoja[item.lojaId], userLocation);
-
-          return (
+      {modoVisualizacao === "horizontal" ? (
+        <FlatList
+          data={ofertasFiltradas}
+          keyExtractor={(item) => item.id}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+          initialNumToRender={8}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          renderItem={({ item, index }) => (
             <React.Fragment key={item.id}>
-              <View style={styles.card}>
-                <TouchableOpacity
-                  style={styles.cardInfo}
-                  onPress={() => {
-                    setOfertaSelecionada(item);
-                    setAlturaImagemModal(220);
-                    setLarguraModal(0);
-                    setDimensoesImagemModal(null);
-                  }}
-                  activeOpacity={0.85}
-                  accessibilityLabel={`Ver detalhes de ${item.descricao}`}
-                >
-                  <View style={styles.webTag}>
-                    <Text style={styles.webTagText}>Preço na Web</Text>
-                  </View>
-
-                  {item.imagemUrl ? (
-                    <Image source={{ uri: item.imagemUrl }} style={styles.image} resizeMode="contain" />
-                  ) : (
-                    <View style={[styles.image, styles.imagePlaceholder]}>
-                      <Feather name="shopping-bag" size={24} color={BRAND_COLORS.textMuted} />
-                    </View>
-                  )}
-
-                  <Text style={styles.descricao} numberOfLines={2}>
-                    {item.descricao}
-                  </Text>
-
-                  <Text style={styles.preco}>{item.preco}</Text>
-
-                  <Text style={styles.lojaNome} numberOfLines={1}>
-                    {item.nomeLoja}
-                  </Text>
-
-                  {proxima && (
-                    <Text style={styles.distanciaTexto} numberOfLines={1}>
-                      ≈ {proxima.distanciaKm.toFixed(1)} km • {proxima.unidade.nome}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-
-                <View style={styles.botoesRow}>
-                  <TouchableOpacity
-                    style={styles.verSiteButton}
-                    onPress={() => abrirLinkExterno(item.urlProduto)}
-                    activeOpacity={0.85}
-                  >
-                    <Feather name="external-link" size={12} color={BRAND_COLORS.white} />
-                    <Text style={styles.verSiteText}>Site</Text>
-                  </TouchableOpacity>
-
-                  {proxima && onVerNoMapa && (
-                    <TouchableOpacity
-                      style={styles.rotaButton}
-                      onPress={() =>
-                        onVerNoMapa({
-                          latitude: proxima.unidade.latitude,
-                          longitude: proxima.unidade.longitude,
-                          nome: `${item.nomeLoja} - ${proxima.unidade.nome}`,
-                        })
-                      }
-                      activeOpacity={0.85}
-                    >
-                      <Feather name="map-pin" size={12} color={BRAND_COLORS.white} />
-                      <Text style={styles.verSiteText}>Mapa</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-
-                {onReivindicarLoja && (
-                  <TouchableOpacity
-                    style={styles.reivindicarButton}
-                    onPress={() => onReivindicarLoja(item.nomeLoja)}
-                  >
-                    <Text style={styles.reivindicarText}>É sua loja? Reivindicar</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
+              {renderOfertaCard(item)}
               {(index + 1) % PRODUTOS_POR_ADCARD === 0 && <AdCard />}
             </React.Fragment>
-          );
-        }}
-      />
+          )}
+        />
+      ) : (
+        <FlatList
+          data={ofertasVerticais}
+          keyExtractor={(item) => item.id}
+          scrollEnabled={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.verticalListContent}
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={5}
+          renderItem={({ item }) =>
+            item.type === "ad" ? (
+              <AdCardLargo />
+            ) : (
+              <View style={styles.verticalProductRow}>
+                {item.items.map((oferta) => (
+                  <React.Fragment key={oferta.id}>
+                    {renderOfertaCard(oferta, true)}
+                  </React.Fragment>
+                ))}
+                {item.items.length === 1 && <View style={styles.verticalCardSpacer} />}
+              </View>
+            )
+          }
+        />
+      )}
 
       {ofertaSelecionada && (
         <ProductDetailsModal
@@ -568,21 +728,40 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   headerRow: {
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  headerTapArea: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
-    paddingHorizontal: 4,
+    gap: 6,
+  },
+  stickyHeaderRow: {
+    marginBottom: 0,
+    paddingVertical: 8,
+    backgroundColor: BRAND_COLORS.surfaceSoft,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BRAND_COLORS.border,
   },
   titleWrapper: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    flex: 1,
+    flexShrink: 1,
   },
   sectionTitle: {
     color: "#063494",
     fontSize: 16,
     fontWeight: "800",
+    flexShrink: 1,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
   },
   countBadge: {
     fontSize: 11,
@@ -596,6 +775,33 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 4,
     paddingBottom: 4,
+  },
+  viewModeIcon: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.border,
+    backgroundColor: BRAND_COLORS.surface,
+  },
+  verticalListContent: {
+    paddingHorizontal: 4,
+    paddingBottom: 4,
+  },
+  verticalProductRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 10,
+  },
+  verticalCard: {
+    width: 0,
+    flex: 1,
+    marginRight: 0,
+  },
+  verticalCardSpacer: {
+    flex: 1,
   },
   card: {
     width: 175,

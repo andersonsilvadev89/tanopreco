@@ -264,8 +264,18 @@ export default function HomeScreen() {
 
   const mapRef = useRef<MapView>(null);
   const listaRef = useRef<FlatList<any>>(null);
+  const listaViewportRef = useRef<View>(null);
   const categoriasScrollXRef = useRef(0);
   const painelFiltroForaDaTelaRef = useRef(false);
+  const scrollOffsetYRef = useRef(0);
+  const stickyOffersHeaderEnabledRef = useRef(false);
+  const stickyOffersHeaderScreenYRef = useRef<number | null>(null);
+  const stickyOffersSectionBottomScreenYRef = useRef<number | null>(null);
+  const stickyOffersListTopScreenYRef = useRef<number | null>(null);
+  const stickyOffersHeaderOffsetRef = useRef<number | null>(null);
+  const stickyOffersSectionEndOffsetRef = useRef<number | null>(null);
+  const [stickyOffersHeader, setStickyOffersHeader] = useState<React.ReactNode | null>(null);
+  const [stickyOffersHeaderVisible, setStickyOffersHeaderVisible] = useState(false);
 
   const filtrosVisiveis = mostrarFiltrosManual;
   const mostrarBotaoFiltro = !filtrosVisiveis || painelFiltroForaDaTela;
@@ -825,6 +835,9 @@ export default function HomeScreen() {
     return linhas;
   }, [produtosVisiveis]);
 
+  const stickyOffersLayoutVersion =
+    `${linhasGradeProdutos.length}:${filtrosVisiveis}:${alturaPainelFiltro}`;
+
   const existemMaisProdutos = quantidadeProdutosVisiveis < produtosOrdenados.length;
 
   const carregarMaisProdutos = useCallback(() => {
@@ -933,8 +946,76 @@ export default function HomeScreen() {
     setMostrarFiltrosManual((prev) => !prev);
   }, [filtrosVisiveis, painelFiltroForaDaTela]);
 
+  const atualizarVisibilidadeHeaderOfertas = useCallback(() => {
+    const headerOffset = stickyOffersHeaderOffsetRef.current;
+    const sectionEndOffset = stickyOffersSectionEndOffsetRef.current;
+    const shouldShow =
+      stickyOffersHeaderEnabledRef.current &&
+      headerOffset !== null &&
+      sectionEndOffset !== null &&
+      scrollOffsetYRef.current >= headerOffset &&
+      scrollOffsetYRef.current < sectionEndOffset;
+
+    setStickyOffersHeaderVisible((visible) => (visible === shouldShow ? visible : shouldShow));
+  }, []);
+
+  const atualizarLimitesHeaderOfertas = useCallback(() => {
+    const listTopScreenY = stickyOffersListTopScreenYRef.current;
+    const headerScreenY = stickyOffersHeaderScreenYRef.current;
+    const sectionBottomScreenY = stickyOffersSectionBottomScreenYRef.current;
+
+    if (listTopScreenY === null || headerScreenY === null || sectionBottomScreenY === null) {
+      return;
+    }
+
+    stickyOffersHeaderOffsetRef.current =
+      scrollOffsetYRef.current + headerScreenY - listTopScreenY;
+    stickyOffersSectionEndOffsetRef.current =
+      scrollOffsetYRef.current + sectionBottomScreenY - listTopScreenY;
+    atualizarVisibilidadeHeaderOfertas();
+  }, [atualizarVisibilidadeHeaderOfertas]);
+
+  const handleStickyOffersHeaderChange = useCallback(
+    (header: React.ReactNode | null) => {
+      stickyOffersHeaderEnabledRef.current = header !== null;
+      setStickyOffersHeader(header);
+
+      if (!header) {
+        stickyOffersHeaderScreenYRef.current = null;
+        stickyOffersSectionBottomScreenYRef.current = null;
+        stickyOffersHeaderOffsetRef.current = null;
+        stickyOffersSectionEndOffsetRef.current = null;
+        setStickyOffersHeaderVisible(false);
+        return;
+      }
+
+      atualizarVisibilidadeHeaderOfertas();
+    },
+    [atualizarVisibilidadeHeaderOfertas]
+  );
+
+  const handleStickyOffersHeaderPosition = useCallback(
+    (headerY: number, sectionBottomY: number) => {
+      stickyOffersHeaderScreenYRef.current = headerY;
+      stickyOffersSectionBottomScreenYRef.current = sectionBottomY;
+      atualizarLimitesHeaderOfertas();
+    },
+    [atualizarLimitesHeaderOfertas]
+  );
+
+  const handleListaViewportLayout = useCallback(() => {
+    listaViewportRef.current?.measureInWindow((_x, y) => {
+      stickyOffersListTopScreenYRef.current = y;
+      atualizarLimitesHeaderOfertas();
+    });
+  }, [atualizarLimitesHeaderOfertas]);
+
   const handleScrollLista = useCallback(
     (event: any) => {
+      const offsetY = event.nativeEvent.contentOffset.y ?? 0;
+      scrollOffsetYRef.current = offsetY;
+      atualizarVisibilidadeHeaderOfertas();
+
       if (!filtrosVisiveis) {
         if (!painelFiltroForaDaTelaRef.current) {
           painelFiltroForaDaTelaRef.current = true;
@@ -943,7 +1024,6 @@ export default function HomeScreen() {
         return;
       }
 
-      const offsetY = event.nativeEvent.contentOffset.y ?? 0;
       const limiteSaida = Math.max(alturaPainelFiltro - 12, 24);
       const foraDaTela = offsetY > limiteSaida;
 
@@ -952,7 +1032,7 @@ export default function HomeScreen() {
         setPainelFiltroForaDaTela(foraDaTela);
       }
     },
-    [filtrosVisiveis, alturaPainelFiltro]
+    [atualizarVisibilidadeHeaderOfertas, filtrosVisiveis, alturaPainelFiltro]
   );
 
   return (
@@ -1037,15 +1117,19 @@ export default function HomeScreen() {
         {loadingInicial ? (
           <ActivityIndicator size="large" color={BRAND_COLORS.primary} style={{ marginTop: 30 }} />
         ) : (
-          <FlatList
-            ref={listaRef}
-            data={linhasGradeProdutos}
-            keyExtractor={(item) => item.key}
-            renderItem={renderLinhaGrade}
-            ListFooterComponent={
-              produtosVisiveis.length > 0 ? (
+          <View
+            ref={listaViewportRef}
+            style={styles.listaViewport}
+            onLayout={handleListaViewportLayout}
+          >
+            <FlatList
+              ref={listaRef}
+              data={linhasGradeProdutos}
+              keyExtractor={(item) => item.key}
+              renderItem={renderLinhaGrade}
+              ListFooterComponent={
                 <View style={styles.rodapeProdutos}>
-                  {existemMaisProdutos && (
+                  {produtosVisiveis.length > 0 && existemMaisProdutos && (
                     <TouchableOpacity
                       style={styles.verMaisButton}
                       onPress={carregarMaisProdutos}
@@ -1056,6 +1140,7 @@ export default function HomeScreen() {
                   )}
 
                   <OfertasWebSection
+                    key="ofertas-web-section"
                     termoBusca={termoBusca}
                     categoriaSelecionada={categoriaSelecionada}
                     userLocation={userLocation}
@@ -1063,29 +1148,33 @@ export default function HomeScreen() {
                     ordenacaoManual={ordenacaoManual}
                     onVerNoMapa={handleVerNoMapaWeb}
                     onReivindicarLoja={handleReivindicarLoja}
+                    onStickyHeaderChange={handleStickyOffersHeaderChange}
+                    onStickyHeaderPosition={handleStickyOffersHeaderPosition}
+                    stickyLayoutVersion={stickyOffersLayoutVersion}
                   />
 
-                  <EmpresasDestaque empresas={empresas} onEmpresaPress={handleAbrirEmpresa} />
+                  {produtosVisiveis.length > 0 && (
+                    <EmpresasDestaque empresas={empresas} onEmpresaPress={handleAbrirEmpresa} />
+                  )}
                 </View>
-              ) : null
-            }
-            style={styles.productList}
-            contentContainerStyle={styles.flatListContent}
-            onScroll={handleScrollLista}
-            scrollEventThrottle={24}
-            showsVerticalScrollIndicator={false}
-            ListHeaderComponent={
-              <>
-                {filtrosVisiveis && (
-                  <View
-                    style={styles.filtrosPanel}
-                    onLayout={(event) => {
-                      const novaAltura = event.nativeEvent.layout.height;
-                      if (novaAltura !== alturaPainelFiltro) {
-                        setAlturaPainelFiltro(novaAltura);
-                      }
-                    }}
-                  >
+              }
+              style={styles.productList}
+              contentContainerStyle={styles.flatListContent}
+              onScroll={handleScrollLista}
+              scrollEventThrottle={24}
+              showsVerticalScrollIndicator={false}
+              ListHeaderComponent={
+                <>
+                  {filtrosVisiveis && (
+                    <View
+                      style={styles.filtrosPanel}
+                      onLayout={(event) => {
+                        const novaAltura = event.nativeEvent.layout.height;
+                        if (novaAltura !== alturaPainelFiltro) {
+                          setAlturaPainelFiltro(novaAltura);
+                        }
+                      }}
+                    >
                     {/* Ordenação */}
                     <View style={styles.ordenacaoContainer}>
                       <Text style={{ color: "#063494", fontWeight: "bold" }}>Ordenar por:</Text>
@@ -1230,37 +1319,37 @@ export default function HomeScreen() {
                         )}
                       </View>
                     </View>
-                  </View>
-                )}
+                    </View>
+                  )}
 
-                <DestaquesNoticias
-                  produtos={produtosDestaqueNoticias}
-                  onProdutoPress={handleDestaquePress}
-                  onVerNoMapa={handleDestaqueVerNoMapa}
-                  onInstagram={openInstagramProfile}
-                  onWhatsApp={openWhatsApp}
-                  userLocation={userLocation}
-                />
-                <Text style={styles.listTitle}>{tituloDaLista}</Text>
-              </>
-            }
-            ListEmptyComponent={
-              <View>
-                <Text style={styles.mensagemNenhumResultado}>
-                  Nenhum produto cadastrado diretamente por lojas parceiras.
-                </Text>
-                <OfertasWebSection
-                  termoBusca={termoBusca}
-                  categoriaSelecionada={categoriaSelecionada}
-                  userLocation={userLocation}
-                  ordenarPorPreco={ordenarPorPreco}
-                  ordenacaoManual={ordenacaoManual}
-                  onVerNoMapa={handleVerNoMapaWeb}
-                  onReivindicarLoja={handleReivindicarLoja}
-                />
+                  <DestaquesNoticias
+                    produtos={produtosDestaqueNoticias}
+                    onProdutoPress={handleDestaquePress}
+                    onVerNoMapa={handleDestaqueVerNoMapa}
+                    onInstagram={openInstagramProfile}
+                    onWhatsApp={openWhatsApp}
+                    userLocation={userLocation}
+                  />
+                  <Text style={styles.listTitle}>{tituloDaLista}</Text>
+                </>
+              }
+              ListEmptyComponent={
+                <View>
+                  <Text style={styles.mensagemNenhumResultado}>
+                    Nenhum produto cadastrado diretamente por lojas parceiras.
+                  </Text>
+                </View>
+              }
+            />
+            {stickyOffersHeaderVisible && stickyOffersHeader && (
+              <View
+                pointerEvents="box-none"
+                style={styles.stickyOffersHeaderContainer}
+              >
+                {stickyOffersHeader}
               </View>
-            }
-          />
+            )}
+          </View>
         )}
 
         {/* Mapa */}
@@ -1476,6 +1565,18 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   background: { flex: 1, backgroundColor: BRAND_COLORS.surfaceSoft },
   container: { flex: 1 },
+  listaViewport: {
+    flex: 1,
+    position: "relative",
+  },
+  stickyOffersHeaderContainer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 8,
+  },
   topBarContainer: {
     backgroundColor: "transparent",
     borderBottomLeftRadius: 30,
