@@ -1,5 +1,7 @@
 import React, { useMemo } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { BRAND_COLORS } from "@/constants/BrandColors";
 import { EmpresaCard } from "./EmpresaCard";
 
 interface EmpresaResumida {
@@ -30,7 +32,14 @@ export function EmpresasDestaque({ empresas, onEmpresaPress }: EmpresasDestaqueP
 
   return (
     <View style={styles.container}>
-      <Text style={styles.titulo}>Empresas parceiras</Text>
+      <View style={styles.headerRow}>
+        <View style={styles.titleWrapper}>
+          <Feather name="briefcase" size={16} color={BRAND_COLORS.primaryDark} />
+          <Text style={styles.sectionTitle} numberOfLines={1}>
+            Empresas parceiras
+          </Text>
+        </View>
+      </View>
       <FlatList
         data={listaEmpresas}
         keyExtractor={(item) => item.id}
@@ -45,6 +54,22 @@ export function EmpresasDestaque({ empresas, onEmpresaPress }: EmpresasDestaqueP
 
 const styles = StyleSheet.create({
   container: { marginTop: 30, marginBottom: 6 },
-  titulo: { marginHorizontal: 12, marginBottom: 10, color: "#063494", fontSize: 18, fontWeight: "800" },
+  headerRow: {
+    marginBottom: 10,
+    paddingHorizontal: 4,
+    width: "100%",
+  },
+  titleWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    width: "100%",
+  },
+  sectionTitle: {
+    color: "#063494",
+    fontSize: 16,
+    fontWeight: "800",
+    flexShrink: 1,
+  },
   listaContent: { paddingHorizontal: 12 },
 });

@@ -90,6 +90,11 @@ function correspondePalavraChave(descNorm: string, palavraRaw: string): boolean 
   return descNorm.includes(palavraLimpa);
 }
 
+function isInstagramUrl(url?: string): boolean {
+  if (!url) return false;
+  return /(?:^|\/\/)(?:www\.)?(?:instagram\.com|instagr\.am)(?:\/|$)/i.test(url.trim());
+}
+
 const LOJAS_POR_CATEGORIA: Record<string, string[]> = {
   mercado: ["diniz", "saoluiz", "atacadao"],
   saude: ["paguemenos", "feitosa"],
@@ -459,11 +464,14 @@ export function OfertasWebSection({
     return linhas;
   }, [ofertasVerticaisVisiveis]);
 
-  const abrirLinkExterno = async (url: string) => {
+  const abrirLinkExterno = async (url: string, ehInstagram: boolean) => {
     try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert("Erro", "Não foi possível abrir o site da loja.");
+      Alert.alert(
+        "Erro",
+        ehInstagram ? "Não foi possível abrir o Instagram." : "Não foi possível abrir o site da loja."
+      );
     }
   };
 
@@ -499,6 +507,23 @@ export function OfertasWebSection({
   const unidadeProximaSelecionada = ofertaSelecionada
     ? getUnidadeMaisProxima(unidadesPorLoja[ofertaSelecionada.lojaId], userLocation)
     : null;
+  const ofertaEhInstagram = isInstagramUrl(ofertaSelecionada?.urlProduto);
+
+  const handleAbrirMapaDaOferta = useCallback(
+    (oferta: OfertaWeb, unidade: UnidadeLoja) => {
+      if (!onVerNoMapa) return;
+      const local = {
+        latitude: unidade.latitude,
+        longitude: unidade.longitude,
+        nome: `${oferta.nomeLoja} - ${unidade.nome}`,
+      };
+      setOfertaSelecionada(null);
+      requestAnimationFrame(() => {
+        onVerNoMapa(local);
+      });
+    },
+    [onVerNoMapa]
+  );
 
   const handleDenunciarOferta = useCallback(
     (oferta: OfertaWeb) => {
@@ -575,7 +600,6 @@ export function OfertasWebSection({
               </Text>
             )}
           </TouchableOpacity>
-
         </View>
       );
     },
@@ -642,44 +666,63 @@ export function OfertasWebSection({
       }
       footer={
         <View style={styles.modalFooter}>
-          <TouchableOpacity
-            style={styles.modalSiteButton}
-            onPress={() => abrirLinkExterno(ofertaSelecionada.urlProduto)}
-            activeOpacity={0.85}
-          >
-            <Feather name="external-link" size={16} color={BRAND_COLORS.white} />
-            <Text style={styles.modalSiteButtonText}>Ver no site da loja</Text>
-          </TouchableOpacity>
-          {unidadeProximaSelecionada && onVerNoMapa && (
+          <View style={styles.modalQuickActionsRow}>
+            {unidadeProximaSelecionada && onVerNoMapa && (
+              <TouchableOpacity
+                style={[styles.modalActionButton, styles.modalMapButton]}
+                onPress={() =>
+                  handleAbrirMapaDaOferta(ofertaSelecionada, unidadeProximaSelecionada.unidade)
+                }
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver ${ofertaSelecionada.nomeLoja} no mapa`}
+              >
+                <Feather name="map-pin" size={15} color={BRAND_COLORS.white} />
+                <Text style={styles.modalActionButtonText} numberOfLines={1}>
+                  Mapa
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {!!ofertaSelecionada.urlProduto && (
+              <TouchableOpacity
+                style={[
+                  styles.modalActionButton,
+                  styles.modalSiteButton,
+                  ofertaEhInstagram && styles.modalInstagramButton,
+                ]}
+                onPress={() => abrirLinkExterno(ofertaSelecionada.urlProduto, ofertaEhInstagram)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  ofertaEhInstagram ? "Abrir oferta no Instagram" : "Ver oferta no site da loja"
+                }
+              >
+                <Feather
+                  name={ofertaEhInstagram ? "instagram" : "external-link"}
+                  size={15}
+                  color={BRAND_COLORS.white}
+                />
+                <Text style={styles.modalActionButtonText} numberOfLines={1}>
+                  {ofertaEhInstagram ? "Instagram" : "Site"}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
-              style={styles.modalMapButton}
-              onPress={() =>
-                onVerNoMapa({
-                  latitude: unidadeProximaSelecionada.unidade.latitude,
-                  longitude: unidadeProximaSelecionada.unidade.longitude,
-                  nome: `${ofertaSelecionada.nomeLoja} - ${unidadeProximaSelecionada.unidade.nome}`,
-                })
-              }
+              style={[styles.modalActionButton, styles.modalDenunciarButton]}
+              onPress={() => handleDenunciarOferta(ofertaSelecionada)}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel={`Ver ${ofertaSelecionada.nomeLoja} no mapa`}
+              accessibilityLabel={`Denunciar oferta de ${ofertaSelecionada.descricao}`}
             >
-              <Feather name="map-pin" size={16} color={BRAND_COLORS.white} />
-              <Text style={styles.modalSiteButtonText}>Ver loja no mapa</Text>
+              <Feather name="flag" size={15} color="#b91c1c" />
+              <Text style={styles.modalDenunciarText} numberOfLines={1}>
+                Denunciar
+              </Text>
             </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            style={[styles.denunciarButton, styles.modalDenunciarButton]}
-            onPress={() => handleDenunciarOferta(ofertaSelecionada)}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel={`Denunciar oferta de ${ofertaSelecionada.descricao}`}
-          >
-            <Feather name="flag" size={16} color="#b91c1c" />
-            <Text style={[styles.denunciarText, styles.modalDenunciarText]}>
-              Denunciar esta oferta
-            </Text>
-          </TouchableOpacity>
+          </View>
+
           {onReivindicarLoja && (
             <TouchableOpacity
               style={styles.modalReivindicarButton}
@@ -1016,12 +1059,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     flexShrink: 1,
   },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexShrink: 0,
-  },
   countBadge: {
     fontSize: 11,
     fontWeight: "700",
@@ -1031,9 +1068,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 10,
   },
-  listContent: {
-    paddingHorizontal: 4,
-    paddingBottom: 4,
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
   },
   viewModeIcon: {
     width: 30,
@@ -1044,6 +1083,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BRAND_COLORS.border,
     backgroundColor: BRAND_COLORS.surface,
+  },
+  listContent: {
+    paddingHorizontal: 4,
+    paddingBottom: 4,
   },
   verticalListContent: {
     paddingHorizontal: 4,
@@ -1126,40 +1169,59 @@ const styles = StyleSheet.create({
     color: BRAND_COLORS.primary,
     fontWeight: "700",
     marginTop: 2,
-    marginBottom: 8,
+  },
+  modalFooter: {
+    padding: 12,
+    borderTopWidth: 1,
+    borderTopColor: BRAND_COLORS.border,
+  },
+  modalQuickActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  modalActionButton: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: 999,
   },
   modalMapButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: BRAND_COLORS.success,
-    paddingVertical: 12,
-    borderRadius: 10,
-    marginTop: 8,
+    backgroundColor: BRAND_COLORS.primary,
   },
-  denunciarButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
+  modalSiteButton: {
+    backgroundColor: BRAND_COLORS.success,
+  },
+  modalInstagramButton: {
+    backgroundColor: "#E1306C",
+  },
+  modalDenunciarButton: {
     backgroundColor: "#fff1f2",
     borderWidth: 1,
     borderColor: "#fecdd3",
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginTop: 6,
   },
-  denunciarText: {
-    color: "#b91c1c",
-    fontSize: 11,
+  modalActionButtonText: {
+    color: BRAND_COLORS.white,
+    fontSize: 13,
     fontWeight: "700",
+    flexShrink: 1,
+  },
+  modalDenunciarText: {
+    color: "#b91c1c",
+    fontSize: 13,
+    fontWeight: "700",
+    flexShrink: 1,
   },
   modalReivindicarButton: {
     alignItems: "center",
     paddingVertical: 10,
     marginTop: 8,
-    borderRadius: 10,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: BRAND_COLORS.border,
   },
@@ -1205,30 +1267,5 @@ const styles = StyleSheet.create({
   },
   modalDetailLabel: {
     fontWeight: "700",
-  },
-  modalFooter: {
-    padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: BRAND_COLORS.border,
-  },
-  modalSiteButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: BRAND_COLORS.primary,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  modalSiteButtonText: {
-    color: BRAND_COLORS.white,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  modalDenunciarButton: {
-    paddingVertical: 12,
-  },
-  modalDenunciarText: {
-    fontSize: 14,
   },
 });
