@@ -24,6 +24,7 @@ import { HomeVirtualizedListItem } from "./HomeVirtualizedList";
 const PRODUTOS_POR_ADCARD = 3;
 const OFERTAS_VERTICAIS_INICIAIS = 4;
 const OFERTAS_VERTICAIS_POR_CARREGAMENTO = 4;
+const WHATSAPP_ATENDIMENTO = "5588981026505";
 
 type OfertaWebVerticalItem =
   | { type: "products"; id: string; items: OfertaWeb[] }
@@ -54,6 +55,7 @@ interface OfertasWebSectionProps {
   userLocation: { latitude: number; longitude: number } | null;
   ordenarPorPreco: boolean;
   ordenacaoManual: boolean;
+  onOpenWhatsApp: (telefone: string | undefined, mensagem?: string) => void;
   onVerNoMapa?: (local: { latitude: number; longitude: number; nome: string }) => void;
   onReivindicarLoja?: (nomeLoja: string) => void;
   onStickyHeaderChange?: (header: React.ReactNode | null) => void;
@@ -269,6 +271,7 @@ export function OfertasWebSection({
   userLocation,
   ordenarPorPreco,
   ordenacaoManual,
+  onOpenWhatsApp,
   onVerNoMapa,
   onReivindicarLoja,
   onStickyHeaderChange,
@@ -493,6 +496,27 @@ export function OfertasWebSection({
   const dataAtualizacaoOferta = ofertaSelecionada
     ? formatarDataOferta(ofertaSelecionada.atualizadoEm)
     : null;
+  const unidadeProximaSelecionada = ofertaSelecionada
+    ? getUnidadeMaisProxima(unidadesPorLoja[ofertaSelecionada.lojaId], userLocation)
+    : null;
+
+  const handleDenunciarOferta = useCallback(
+    (oferta: OfertaWeb) => {
+      const mensagem = [
+        "Olá! Quero denunciar uma oferta no TaNoPreco.",
+        "",
+        `Produto: ${oferta.descricao}`,
+        `Loja: ${oferta.nomeLoja}`,
+        `Preço informado: ${oferta.preco}`,
+        `Link da oferta: ${oferta.urlProduto}`,
+        "",
+        "Problema observado: ",
+      ].join("\n");
+
+      onOpenWhatsApp(WHATSAPP_ATENDIMENTO, mensagem);
+    },
+    [onOpenWhatsApp]
+  );
 
   const medirPosicaoHeader = useCallback(() => {
     if (modoVisualizacao !== "vertical" || !onStickyHeaderPosition) return;
@@ -552,46 +576,10 @@ export function OfertasWebSection({
             )}
           </TouchableOpacity>
 
-          <View style={styles.botoesRow}>
-            <TouchableOpacity
-              style={styles.verSiteButton}
-              onPress={() => abrirLinkExterno(item.urlProduto)}
-              activeOpacity={0.85}
-            >
-              <Feather name="external-link" size={12} color={BRAND_COLORS.white} />
-              <Text style={styles.verSiteText}>Site</Text>
-            </TouchableOpacity>
-
-            {proxima && onVerNoMapa && (
-              <TouchableOpacity
-                style={styles.rotaButton}
-                onPress={() =>
-                  onVerNoMapa({
-                    latitude: proxima.unidade.latitude,
-                    longitude: proxima.unidade.longitude,
-                    nome: `${item.nomeLoja} - ${proxima.unidade.nome}`,
-                  })
-                }
-                activeOpacity={0.85}
-              >
-                <Feather name="map-pin" size={12} color={BRAND_COLORS.white} />
-                <Text style={styles.verSiteText}>Mapa</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {onReivindicarLoja && (
-            <TouchableOpacity
-              style={styles.reivindicarButton}
-              onPress={() => onReivindicarLoja(item.nomeLoja)}
-            >
-              <Text style={styles.reivindicarText}>É sua loja? Reivindicar</Text>
-            </TouchableOpacity>
-          )}
         </View>
       );
     },
-    [onReivindicarLoja, onVerNoMapa, unidadesPorLoja, userLocation]
+    [unidadesPorLoja, userLocation]
   );
 
   const renderHeaderRow = useCallback(
@@ -662,6 +650,46 @@ export function OfertasWebSection({
             <Feather name="external-link" size={16} color={BRAND_COLORS.white} />
             <Text style={styles.modalSiteButtonText}>Ver no site da loja</Text>
           </TouchableOpacity>
+          {unidadeProximaSelecionada && onVerNoMapa && (
+            <TouchableOpacity
+              style={styles.modalMapButton}
+              onPress={() =>
+                onVerNoMapa({
+                  latitude: unidadeProximaSelecionada.unidade.latitude,
+                  longitude: unidadeProximaSelecionada.unidade.longitude,
+                  nome: `${ofertaSelecionada.nomeLoja} - ${unidadeProximaSelecionada.unidade.nome}`,
+                })
+              }
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={`Ver ${ofertaSelecionada.nomeLoja} no mapa`}
+            >
+              <Feather name="map-pin" size={16} color={BRAND_COLORS.white} />
+              <Text style={styles.modalSiteButtonText}>Ver loja no mapa</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={[styles.denunciarButton, styles.modalDenunciarButton]}
+            onPress={() => handleDenunciarOferta(ofertaSelecionada)}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Denunciar oferta de ${ofertaSelecionada.descricao}`}
+          >
+            <Feather name="flag" size={16} color="#b91c1c" />
+            <Text style={[styles.denunciarText, styles.modalDenunciarText]}>
+              Denunciar esta oferta
+            </Text>
+          </TouchableOpacity>
+          {onReivindicarLoja && (
+            <TouchableOpacity
+              style={styles.modalReivindicarButton}
+              onPress={() => onReivindicarLoja(ofertaSelecionada.nomeLoja)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+            >
+              <Text style={styles.modalReivindicarText}>É sua loja? Reivindicar</Text>
+            </TouchableOpacity>
+          )}
         </View>
       }
     >
@@ -1100,44 +1128,45 @@ const styles = StyleSheet.create({
     marginTop: 2,
     marginBottom: 8,
   },
-  botoesRow: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 4,
-  },
-  verSiteButton: {
-    flex: 1,
+  modalMapButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-    backgroundColor: BRAND_COLORS.primary,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  rotaButton: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
+    gap: 8,
     backgroundColor: BRAND_COLORS.success,
+    paddingVertical: 12,
+    borderRadius: 10,
+    marginTop: 8,
+  },
+  denunciarButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#fff1f2",
+    borderWidth: 1,
+    borderColor: "#fecdd3",
     paddingVertical: 7,
     borderRadius: 8,
+    marginTop: 6,
   },
-  verSiteText: {
-    color: BRAND_COLORS.white,
+  denunciarText: {
+    color: "#b91c1c",
     fontSize: 11,
     fontWeight: "700",
   },
-  reivindicarButton: {
-    marginTop: 6,
+  modalReivindicarButton: {
     alignItems: "center",
+    paddingVertical: 10,
+    marginTop: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.border,
   },
-  reivindicarText: {
-    fontSize: 10,
+  modalReivindicarText: {
+    fontSize: 13,
     color: BRAND_COLORS.primaryDark,
-    textDecorationLine: "underline",
+    fontWeight: "700",
   },
   disclaimerBox: {
     flexDirection: "row",
@@ -1195,5 +1224,11 @@ const styles = StyleSheet.create({
     color: BRAND_COLORS.white,
     fontSize: 14,
     fontWeight: "700",
+  },
+  modalDenunciarButton: {
+    paddingVertical: 12,
+  },
+  modalDenunciarText: {
+    fontSize: 14,
   },
 });

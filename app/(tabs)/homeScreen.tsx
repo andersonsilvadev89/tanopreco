@@ -902,73 +902,77 @@ export default function HomeScreen() {
                   );
                 }}
               >
-                {categorias.map((cat) => (
-                  <View key={cat.nome} style={styles.categoriaItem}>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  style={styles.categoriaItem}
+                  onPress={() => setCategoriaSelecionada(null)}
+                >
+                  <Text
+                    style={[
+                      styles.categoriaLegenda,
+                      categoriaSelecionada === null && styles.categoriaLegendaSelecionada,
+                    ]}
+                  >
+                    Todas
+                  </Text>
+                  <View
+                    style={[
+                      styles.categoriaSublinhado,
+                      categoriaSelecionada === null && styles.categoriaSublinhadoAtivo,
+                    ]}
+                  />
+                </TouchableOpacity>
+
+                {categorias.map((cat) => {
+                  const selecionada = categoriaSelecionada === cat.nome;
+                  return (
                     <TouchableOpacity
-                      style={[
-                        styles.categoriaBotaoRedondo,
-                        categoriaSelecionada === cat.nome && styles.categoriaBotaoSelecionado,
-                      ]}
+                      key={cat.nome}
+                      activeOpacity={0.7}
+                      style={styles.categoriaItem}
                       onPress={() =>
                         setCategoriaSelecionada(
                           cat.nome === categoriaSelecionada ? null : cat.nome
                         )
                       }
                     >
-                      <Image
-                        source={categoriaImagens[cat.nome]}
-                        style={styles.categoriaImagem}
-                        resizeMode="contain"
+                      <Text
+                        style={[
+                          styles.categoriaLegenda,
+                          selecionada && styles.categoriaLegendaSelecionada,
+                        ]}
+                      >
+                        {cat.nome}
+                      </Text>
+                      <View
+                        style={[
+                          styles.categoriaSublinhado,
+                          selecionada && styles.categoriaSublinhadoAtivo,
+                        ]}
                       />
                     </TouchableOpacity>
-                    <Text
-                      style={[
-                        styles.categoriaLegenda,
-                        categoriaSelecionada === cat.nome &&
-                          styles.categoriaLegendaSelecionada,
-                      ]}
-                    >
-                      {cat.nome}
-                    </Text>
-                    {categoriaSelecionada === cat.nome && (
-                      <View style={styles.categoriaSelecionadaIndicador} />
-                    )}
-                  </View>
-                ))}
+                  );
+                })}
               </ScrollView>
 
               {mostrarDicaEsquerda && (
-                <View
+                <LinearGradient
                   pointerEvents="none"
+                  colors={[BRAND_COLORS.surfaceSoft, "rgba(248, 250, 255, 0)"]}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
                   style={[styles.categoriaHintSide, styles.categoriaHintLeft]}
-                >
-                  <LinearGradient
-                    colors={["rgba(248, 250, 255, 0.96)", "rgba(248, 250, 255, 0)"]}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    style={styles.categoriaFade}
-                  />
-                  <View style={styles.categoriaArrowBubble}>
-                    <Feather name="chevron-left" size={14} color={BRAND_COLORS.primaryDark} />
-                  </View>
-                </View>
+                />
               )}
 
               {mostrarDicaDireita && (
-                <View
+                <LinearGradient
                   pointerEvents="none"
+                  colors={["rgba(248, 250, 255, 0)", BRAND_COLORS.surfaceSoft]}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
                   style={[styles.categoriaHintSide, styles.categoriaHintRight]}
-                >
-                  <LinearGradient
-                    colors={["rgba(248, 250, 255, 0)", "rgba(248, 250, 255, 0.96)"]}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    style={styles.categoriaFade}
-                  />
-                  <View style={styles.categoriaArrowBubble}>
-                    <Feather name="chevron-right" size={14} color={BRAND_COLORS.primaryDark} />
-                  </View>
-                </View>
+                />
               )}
             </View>
           </View>
@@ -1213,13 +1217,13 @@ export default function HomeScreen() {
                 userLocation={userLocation}
                 ordenarPorPreco={ordenarPorPreco}
                 ordenacaoManual={ordenacaoManual}
+                onOpenWhatsApp={openWhatsApp}
                 onVerNoMapa={handleVerNoMapaWeb}
                 onReivindicarLoja={handleReivindicarLoja}
                 stickyLayoutVersion={stickyOffersLayoutVersion}
                 onVirtualizedItemsChange={handleOfertasItemsChange}
               />
             </View>
-
           </View>
         )}
 
@@ -1547,92 +1551,53 @@ const styles = StyleSheet.create({
   },
   categoriasContainer: {
     width: "100%",
-    backgroundColor: "#9ac7ff",
-    borderRadius: 20,
+    marginTop: 6,
   },
   categoriasScrollWrapper: {
     position: "relative",
   },
   categoriasGrid: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    paddingHorizontal: 2,
-    paddingTop: 10,
-    gap: 2,
+    alignItems: "center",
+    paddingHorizontal: 4,
+    gap: 18,
   },
   categoriaItem: {
     alignItems: "center",
-    justifyContent: "flex-start",
-    width: 60,
-  },
-  categoriaBotaoRedondo: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
     justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 2,
-  },
-  categoriaBotaoSelecionado: {
-    backgroundColor: "rgba(10, 79, 203, 0.16)",
-    borderWidth: 2,
-    borderColor: BRAND_COLORS.primaryDark,
-  },
-  categoriaImagem: {
-    width: 28,
-    height: 28,
+    paddingTop: 8,
   },
   categoriaLegenda: {
-    fontSize: 9,
-    color: BRAND_COLORS.shadow,
-    fontWeight: "600",
-    textAlign: "center",
-    lineHeight: 12,
+    fontSize: 14.5,
+    color: BRAND_COLORS.textMuted,
+    fontWeight: "500",
+    paddingBottom: 6,
   },
   categoriaLegendaSelecionada: {
     color: BRAND_COLORS.primaryDark,
-    fontWeight: "800",
-    backgroundColor: "rgba(10, 79, 203, 0.1)",
-    paddingHorizontal: 3,
-    borderRadius: 4,
+    fontWeight: "700",
   },
-  categoriaSelecionadaIndicador: {
-    marginTop: 2,
-    width: 5,
-    height: 5,
-    borderRadius: 3,
+  categoriaSublinhado: {
+    width: "100%",
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: "transparent",
+  },
+  categoriaSublinhadoAtivo: {
     backgroundColor: BRAND_COLORS.primaryDark,
   },
   categoriaHintSide: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    width: 38,
-    justifyContent: "center",
+    width: 32,
     zIndex: 4,
   },
   categoriaHintLeft: {
     left: 0,
-    alignItems: "flex-start",
   },
   categoriaHintRight: {
     right: 0,
-    alignItems: "flex-end",
-  },
-  categoriaFade: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  categoriaArrowBubble: {
-    marginHorizontal: 6,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "rgba(255,255,255,0.9)",
-    borderWidth: 1,
-    borderColor: BRAND_COLORS.border,
-    justifyContent: "center",
-    alignItems: "center",
   },
   productList: { flex: 1 },
   scrollContent: {
