@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Dimensions,
   Image,
@@ -121,23 +121,53 @@ function ProductCardBaseComponent({
 }: ProductCardBaseProps) {
   const [expanded, setExpanded] = useState(false);
   const [imageLoadError, setImageLoadError] = useState(false);
-  const productLocation = getProductLocation(produto);
-  const distance = calculateDistance(userLocation, productLocation);
+
   const imageUri = useMemo(() => {
     const url = produto.imagemUrl?.trim();
     return url && /^(https?:\/\/|data:)/.test(url) ? url : null;
   }, [produto.imagemUrl]);
 
-  useEffect(() => setImageLoadError(false), [imageUri]);
+  useEffect(() => {
+    setImageLoadError(false);
+  }, [imageUri]);
 
-  const toggleDescription = () => setExpanded((current) => !current);
+  const productLocation = useMemo(
+    () => getProductLocation(produto),
+    [
+      produto.localizacaoDiferente,
+      produto.latitudeProduto,
+      produto.longitudeProduto,
+      produto.latitudeEmpresa,
+      produto.longitudeEmpresa,
+    ]
+  );
+
+  const distance = useMemo(
+    () => calculateDistance(userLocation, productLocation),
+    [userLocation?.latitude, userLocation?.longitude, productLocation]
+  );
+
+  const precoFormatado = useMemo(
+    () => (showPriceBadge && produto.preco ? formatPrice(produto.preco) : null),
+    [showPriceBadge, produto.preco]
+  );
+
+  const expirada = useMemo(
+    () => isOfertaExpirada(produto.dataFinalOferta),
+    [produto.dataFinalOferta]
+  );
+
+  const toggleDescription = useCallback(() => {
+    setExpanded((current) => !current);
+  }, []);
+
   const cardPress = onCardPress || toggleDescription;
+  const mediaPress = onImagePress || cardPress;
   const lines = expanded ? undefined : descriptionNumberOfLines;
-  const expirada = isOfertaExpirada(produto.dataFinalOferta);
+  const mergedCardStyle = useMemo(() => [styles.card, cardStyle], [cardStyle]);
 
   return (
-    <View style={[styles.card, cardStyle]}>
-      {/* Tag superior (só ocupa espaço se houver algo para mostrar) */}
+    <View style={mergedCardStyle}>
       {(expirada || topTag || produto.categoria) && (
         <View style={styles.topTagRow}>
           {expirada ? (
@@ -156,10 +186,9 @@ function ProductCardBaseComponent({
         </View>
       )}
 
-      {/* Área da Imagem */}
       <TouchableOpacity
         activeOpacity={0.9}
-        onPress={onImagePress || cardPress}
+        onPress={mediaPress}
         style={styles.imageArea}
       >
         {imageUri && !imageLoadError ? (
@@ -177,7 +206,6 @@ function ProductCardBaseComponent({
         {imageOverlay}
       </TouchableOpacity>
 
-      {/* Descrição */}
       <TouchableOpacity onPress={cardPress} activeOpacity={0.8} style={styles.descriptionRow}>
         <Text style={styles.description} numberOfLines={lines}>
           {produto.descricao}
@@ -187,14 +215,12 @@ function ProductCardBaseComponent({
         </Text>
       </TouchableOpacity>
 
-      {/* Preço */}
-      {showPriceBadge && !!produto.preco && (
+      {precoFormatado && (
         <Text style={styles.price} numberOfLines={1}>
-          {formatPrice(produto.preco)}
+          {precoFormatado}
         </Text>
       )}
 
-      {/* Nome da Empresa + Selo Verificado */}
       {showCompanyBadge && !!produto.nomeEmpresa && (
         <View style={styles.companyNameRow}>
           <Text style={styles.companyName} numberOfLines={1}>
@@ -208,7 +234,6 @@ function ProductCardBaseComponent({
         </View>
       )}
 
-      {/* Distância */}
       {distance !== null && (
         <Text style={styles.distance} numberOfLines={1}>
           ≈ {distance.toFixed(1)} km
@@ -217,7 +242,6 @@ function ProductCardBaseComponent({
 
       {additionalContent}
 
-      {/* Barra de Ações no rodapé */}
       {actions.length > 0 && (
         <View style={styles.actionsRow}>
           {actions.map((action) => (
@@ -253,11 +277,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     borderWidth: 1,
     borderColor: BRAND_COLORS.border,
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
   },
   topTagRow: {
     flexDirection: "row",
@@ -295,7 +314,7 @@ const styles = StyleSheet.create({
   },
   image: {
     width: "90%",
-    alignSelf:"center",
+    alignSelf: "center",
     height: 140,
     borderRadius: 8,
     backgroundColor: "#fff",

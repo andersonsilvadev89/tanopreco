@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import { StyleProp, ViewStyle } from "react-native";
 import { ProductCardBase, ProductCardData } from "./ProductCardBase";
 
@@ -38,9 +38,46 @@ interface ProdutoCardProps {
   cardStyle?: StyleProp<ViewStyle>;
 }
 
-const ProdutoCardComponent: React.FC<ProdutoCardProps> = ({ produto, empresaInfo, userLocation, onImagePress, cardStyle }) => {
-  const abrirDetalhes = () => onImagePress(produto);
-  return <ProductCardBase produto={{ ...produto, nomeEmpresa: empresaInfo.nomeEmpresa || produto.nomeEmpresa, verificado: empresaInfo.verificado === true }} userLocation={userLocation} onCardPress={abrirDetalhes} onImagePress={abrirDetalhes} cardStyle={cardStyle} />;
+const ProdutoCardComponent: React.FC<ProdutoCardProps> = ({
+  produto,
+  empresaInfo,
+  userLocation,
+  onImagePress,
+  cardStyle,
+}) => {
+  const abrirDetalhes = useCallback(() => {
+    onImagePress(produto);
+  }, [onImagePress, produto]);
+
+  const produtoEnriquecido = useMemo(
+    () => ({
+      ...produto,
+      nomeEmpresa: empresaInfo.nomeEmpresa || produto.nomeEmpresa,
+      verificado: empresaInfo.verificado === true,
+    }),
+    [produto, empresaInfo.nomeEmpresa, empresaInfo.verificado]
+  );
+
+  return (
+    <ProductCardBase
+      produto={produtoEnriquecido}
+      userLocation={userLocation}
+      onCardPress={abrirDetalhes}
+      onImagePress={abrirDetalhes}
+      cardStyle={cardStyle}
+    />
+  );
 };
 
-export const ProdutoCard = memo(ProdutoCardComponent);
+function saoPropsIguais(prev: ProdutoCardProps, next: ProdutoCardProps): boolean {
+  return (
+    prev.produto === next.produto &&
+    prev.empresaInfo === next.empresaInfo &&
+    prev.cardStyle === next.cardStyle &&
+    prev.onImagePress === next.onImagePress &&
+    prev.userLocation?.latitude === next.userLocation?.latitude &&
+    prev.userLocation?.longitude === next.userLocation?.longitude
+  );
+}
+
+export const ProdutoCard = memo(ProdutoCardComponent, saoPropsIguais);

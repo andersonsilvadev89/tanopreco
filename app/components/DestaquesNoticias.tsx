@@ -12,9 +12,13 @@ import { BRAND_COLORS } from "@/constants/BrandColors";
 import { ProductCardBase } from "./ProductCardBase";
 import AdCard from "./AdCard";
 import AdCardLargo from "./AdCardLargo";
+import { VerMaisAutoButton } from "./VerMaisAutoButton";
+import { HomeVirtualizedListItem } from "./HomeVirtualizedList";
 
 const CARD_WIDTH = 175;
 const PRODUTOS_POR_ADCARD = 3;
+const DESTAQUES_VERTICAIS_INICIAIS = 4;
+const DESTAQUES_VERTICAIS_POR_CARREGAMENTO = 4;
 
 type ProdutoDestaqueVerticalItem =
   | { type: "products"; id: string; items: ProdutoDestaque[] }
@@ -42,13 +46,12 @@ interface ProdutoDestaque {
 interface DestaquesNoticiasProps {
   produtos: ProdutoDestaque[];
   onProdutoPress: (produto: ProdutoDestaque) => void;
-  onVerNoMapa: (produto: ProdutoDestaque) => void;
-  onInstagram: (username: string | undefined) => void;
-  onWhatsApp: (telefone: string | undefined) => void;
   userLocation: { latitude: number; longitude: number } | null;
   onStickyHeaderChange?: (header: React.ReactNode | null) => void;
   onStickyHeaderPosition?: (headerY: number, sectionBottomY: number) => void;
   stickyLayoutVersion?: string | number;
+  scrollTick?: number;
+  onVirtualizedItemsChange?: (items: HomeVirtualizedListItem[]) => void;
 }
 
 function DestaquesNoticiasComponent({
@@ -58,18 +61,56 @@ function DestaquesNoticiasComponent({
   onStickyHeaderChange,
   onStickyHeaderPosition,
   stickyLayoutVersion,
+  scrollTick = 0,
+  onVirtualizedItemsChange,
 }: DestaquesNoticiasProps) {
   const [modoVisualizacao, setModoVisualizacao] = useState<"horizontal" | "vertical">(
     "horizontal"
   );
+  const [quantidadeVerticalVisivel, setQuantidadeVerticalVisivel] = useState(
+    DESTAQUES_VERTICAIS_INICIAIS
+  );
   const sectionRef = useRef<View>(null);
   const headerRef = useRef<View>(null);
   const sectionHeightRef = useRef(0);
+  const autoExpansionCountRef = useRef(0);
+
+  const produtosLimitados = produtos;
+
+  const assinaturaProdutos = useMemo(
+    () => produtosLimitados.map((p) => p.id).join(","),
+    [produtosLimitados]
+  );
+
+  useEffect(() => {
+    setModoVisualizacao("horizontal");
+    setQuantidadeVerticalVisivel(DESTAQUES_VERTICAIS_INICIAIS);
+  }, [assinaturaProdutos, stickyLayoutVersion]);
+
+  useEffect(() => {
+    if (modoVisualizacao === "vertical") {
+      setQuantidadeVerticalVisivel(DESTAQUES_VERTICAIS_INICIAIS);
+    }
+  }, [modoVisualizacao]);
+
+  const produtosVerticaisVisiveis = useMemo(
+    () => produtosLimitados.slice(0, quantidadeVerticalVisivel),
+    [produtosLimitados, quantidadeVerticalVisivel]
+  );
+
+  const restantesVerticais = Math.max(0, produtosLimitados.length - quantidadeVerticalVisivel);
+
+  const carregarMaisDestaquesVerticais = useCallback(() => {
+    setQuantidadeVerticalVisivel((quantidadeAtual) =>
+      Math.min(quantidadeAtual + DESTAQUES_VERTICAIS_POR_CARREGAMENTO, produtosLimitados.length)
+    );
+  }, [produtosLimitados.length]);
+
   const produtosVerticais = useMemo(() => {
     const linhas: ProdutoDestaqueVerticalItem[] = [];
 
-    for (let inicio = 0; inicio < produtos.length; inicio += 4) {
-      const bloco = produtos.slice(inicio, inicio + 4);
+    for (let inicio = 0; inicio < produtosVerticaisVisiveis.length; inicio += 4) {
+      const bloco = produtosVerticaisVisiveis.slice(inicio, inicio + 4);
       linhas.push({
         type: "products",
         id: `products-${bloco[0].id}`,
@@ -84,27 +125,30 @@ function DestaquesNoticiasComponent({
         });
       }
 
-      if (inicio + 4 < produtos.length) {
+      if (inicio + 4 < produtosVerticaisVisiveis.length) {
         linhas.push({ type: "ad", id: `ad-${bloco[bloco.length - 1].id}` });
       }
     }
 
     return linhas;
-  }, [produtos]);
+  }, [produtosVerticaisVisiveis]);
 
-  const renderProdutoCard = (produto: ProdutoDestaque, vertical = false) => (
-    <ProductCardBase
-      produto={produto}
-      userLocation={userLocation}
-      onCardPress={() => onProdutoPress(produto)}
-      cardStyle={[styles.noticia, vertical && styles.noticiaVertical]}
-      topTag={
-        <View style={styles.seloDestaque}>
-          <Feather name="star" size={10} color={BRAND_COLORS.white} />
-          <Text style={styles.seloDestaqueTexto}>Destaque</Text>
-        </View>
-      }
-    />
+  const renderProdutoCard = useCallback(
+    (produto: ProdutoDestaque, vertical = false) => (
+      <ProductCardBase
+        produto={produto}
+        userLocation={userLocation}
+        onCardPress={() => onProdutoPress(produto)}
+        cardStyle={[styles.noticia, vertical && styles.noticiaVertical]}
+        topTag={
+          <View style={styles.seloDestaque}>
+            <Feather name="star" size={10} color={BRAND_COLORS.white} />
+            <Text style={styles.seloDestaqueTexto}>Destaque</Text>
+          </View>
+        }
+      />
+    ),
+    [onProdutoPress, userLocation]
   );
 
   const medirPosicaoHeader = useCallback(() => {
@@ -135,7 +179,9 @@ function DestaquesNoticiasComponent({
           }
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel={`Alternar para visualização ${modoVisualizacao === "horizontal" ? "vertical" : "horizontal"}`}
+          accessibilityLabel={`Alternar para visualização ${
+            modoVisualizacao === "horizontal" ? "vertical" : "horizontal"
+          }`}
         >
           <View style={styles.titleWrapper}>
             <Feather name="star" size={16} color={BRAND_COLORS.primaryDark} />
@@ -159,13 +205,110 @@ function DestaquesNoticiasComponent({
     [medirPosicaoHeader, modoVisualizacao, produtos.length]
   );
 
+  const virtualizedScrollTick = onVirtualizedItemsChange ? undefined : scrollTick;
+  const virtualizedItems = useMemo<HomeVirtualizedListItem[]>(() => {
+    if (produtosLimitados.length === 0) return [];
+
+    const vertical = modoVisualizacao === "vertical";
+    const items: HomeVirtualizedListItem[] = [
+      {
+        key: "destaques-header",
+        sectionHeader: true,
+        stickyHeader: vertical ? renderHeaderRow(true) : null,
+        element: <View style={styles.virtualSectionStart}>{renderHeaderRow()}</View>,
+      },
+    ];
+
+    if (!vertical) {
+      items.push({
+        key: "destaques-horizontal",
+        element: (
+          <View style={styles.virtualSectionEnd}>
+            <FlatList
+              data={produtosLimitados}
+              keyExtractor={(produto) => produto.id}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.listContent}
+              renderItem={({ item: produto, index }) => (
+                <React.Fragment key={produto.id}>
+                  {renderProdutoCard(produto)}
+                  {(index + 1) % PRODUTOS_POR_ADCARD === 0 && <AdCard />}
+                </React.Fragment>
+              )}
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={3}
+              removeClippedSubviews
+            />
+          </View>
+        ),
+      });
+      return items;
+    }
+
+    for (const item of produtosVerticais) {
+      items.push({
+        key: `destaques-${item.id}`,
+        element: (
+          <View style={styles.virtualRow}>
+            {item.type === "ad" ? (
+              <AdCardLargo />
+            ) : (
+              <View style={styles.verticalProductRow}>
+                {item.items.map((produto) => (
+                  <React.Fragment key={produto.id}>
+                    {renderProdutoCard(produto, true)}
+                  </React.Fragment>
+                ))}
+                {item.items.length === 1 && <View style={styles.verticalCardSpacer} />}
+              </View>
+            )}
+          </View>
+        ),
+      });
+    }
+
+    items.push({
+      key: "destaques-load-more",
+      element: (
+        <View style={[styles.verMaisWrapper, styles.virtualSectionEnd]}>
+          <VerMaisAutoButton
+            restantes={restantesVerticais}
+            loteSize={DESTAQUES_VERTICAIS_POR_CARREGAMENTO}
+            onLoadMore={carregarMaisDestaquesVerticais}
+            resetKey={`${assinaturaProdutos}:${modoVisualizacao}`}
+            scrollTick={virtualizedScrollTick}
+            autoExpansionCountRef={autoExpansionCountRef}
+          />
+        </View>
+      ),
+    });
+
+    return items;
+  }, [
+    carregarMaisDestaquesVerticais,
+    modoVisualizacao,
+    produtosLimitados,
+    produtosVerticais,
+    renderHeaderRow,
+    renderProdutoCard,
+    restantesVerticais,
+    virtualizedScrollTick,
+    assinaturaProdutos,
+  ]);
+
+  useEffect(() => {
+    onVirtualizedItemsChange?.(virtualizedItems);
+  }, [onVirtualizedItemsChange, virtualizedItems]);
+
   const handleSectionLayout = (event: LayoutChangeEvent) => {
     sectionHeightRef.current = event.nativeEvent.layout.height;
     medirPosicaoHeader();
   };
 
   useEffect(() => {
-    if (produtos.length === 0 || modoVisualizacao !== "vertical") {
+    if (produtosLimitados.length === 0 || modoVisualizacao !== "vertical") {
       onStickyHeaderChange?.(null);
       return;
     }
@@ -176,8 +319,8 @@ function DestaquesNoticiasComponent({
     medirPosicaoHeader,
     modoVisualizacao,
     onStickyHeaderChange,
-    onStickyHeaderPosition,
-    produtos.length,
+    produtosLimitados.length,
+    produtosVerticaisVisiveis.length,
     renderHeaderRow,
     stickyLayoutVersion,
   ]);
@@ -189,17 +332,21 @@ function DestaquesNoticiasComponent({
     [onStickyHeaderChange]
   );
 
+  if (onVirtualizedItemsChange) {
+    return null;
+  }
+
+  if (produtosLimitados.length === 0) {
+    return null;
+  }
+
   return (
-    <View
-      ref={sectionRef}
-      style={[styles.container, produtos.length === 0 && styles.hidden]}
-      onLayout={handleSectionLayout}
-    >
+    <View ref={sectionRef} style={styles.container} onLayout={handleSectionLayout}>
       {renderHeaderRow()}
 
       {modoVisualizacao === "horizontal" ? (
         <FlatList
-          data={produtos}
+          data={produtosLimitados}
           keyExtractor={(produto) => produto.id}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -216,28 +363,33 @@ function DestaquesNoticiasComponent({
           removeClippedSubviews
         />
       ) : (
-        <FlatList
-          data={produtosVerticais}
-          keyExtractor={(item) => item.id}
-          scrollEnabled={false}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.verticalListContent}
-          initialNumToRender={4}
-          maxToRenderPerBatch={4}
-          windowSize={5}
-          renderItem={({ item }) =>
-            item.type === "ad" ? (
-              <AdCardLargo />
-            ) : (
-              <View key={item.id} style={styles.verticalProductRow}>
-                {item.items.map((produto) => (
-                  <React.Fragment key={produto.id}>{renderProdutoCard(produto, true)}</React.Fragment>
-                ))}
-                {item.items.length === 1 && <View style={styles.verticalCardSpacer} />}
-              </View>
-            )
-          }
-        />
+        <View>
+          <View style={styles.verticalListContent}>
+            {produtosVerticais.map((item) =>
+              item.type === "ad" ? (
+                <AdCardLargo key={item.id} />
+              ) : (
+                <View key={item.id} style={styles.verticalProductRow}>
+                  {item.items.map((produto) => (
+                    <React.Fragment key={produto.id}>{renderProdutoCard(produto, true)}</React.Fragment>
+                  ))}
+                  {item.items.length === 1 && <View style={styles.verticalCardSpacer} />}
+                </View>
+              )
+            )}
+          </View>
+
+          <View style={styles.verMaisWrapper}>
+            <VerMaisAutoButton
+              restantes={restantesVerticais}
+              loteSize={DESTAQUES_VERTICAIS_POR_CARREGAMENTO}
+              onLoadMore={carregarMaisDestaquesVerticais}
+              resetKey={`${assinaturaProdutos}:${modoVisualizacao}`}
+              scrollTick={scrollTick}
+              autoExpansionCountRef={autoExpansionCountRef}
+            />
+          </View>
+        </View>
       )}
     </View>
   );
@@ -249,9 +401,6 @@ const styles = StyleSheet.create({
   container: {
     marginTop: 18,
     marginBottom: 8,
-  },
-  hidden: {
-    display: "none",
   },
   headerRow: {
     marginBottom: 10,
@@ -316,6 +465,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingBottom: 4,
   },
+  virtualSectionStart: {
+    marginTop: 18,
+  },
+  virtualSectionEnd: {
+    marginBottom: 8,
+  },
+  virtualRow: {
+    paddingHorizontal: 4,
+  },
   verticalProductRow: {
     flexDirection: "row",
     gap: 10,
@@ -329,6 +487,9 @@ const styles = StyleSheet.create({
   verticalCardSpacer: {
     flex: 1,
   },
+  verMaisWrapper: {
+    paddingHorizontal: 4,
+  },
   noticia: {
     width: CARD_WIDTH,
     backgroundColor: BRAND_COLORS.surface,
@@ -339,11 +500,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 0,
     marginRight: 10,
     marginBottom: 0,
-    shadowColor: BRAND_COLORS.primaryDark,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 4,
-    elevation: 3,
   },
   seloDestaque: {
     alignSelf: "flex-start",

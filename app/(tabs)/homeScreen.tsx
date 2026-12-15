@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import {
   View,
   Text,
-  FlatList,
   TextInput,
   Image,
   ActivityIndicator,
@@ -13,7 +12,8 @@ import {
   Switch,
   Platform,
   ScrollView,
-  Dimensions,
+  FlatList,
+  ViewToken,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -25,10 +25,8 @@ import MapView, { Marker, Region } from "react-native-maps";
 import * as Location from "expo-location";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import AdCardLargo from "../components/AdCardLargo";
 import { DestaquesNoticias } from "../components/DestaquesNoticias";
 import { useAuth } from "../../context/AuthContext";
-import { ProdutoCard } from "../components/ProdutoCard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { AppHeader } from "../components/shell/AppHeader";
@@ -39,6 +37,15 @@ import { CompanyVerifiedBadge } from "../components/CompanyVerifiedBadge";
 import { EmpresasDestaque } from "../components/EmpresasDestaque";
 import { EmpresaDetalhesModal } from "../components/EmpresaDetalhesModal";
 import { OfertasWebSection } from "../components/OfertasWebSection";
+import {
+  ProdutosParceirosSection,
+  ProdutoComEmpresa,
+  EmpresaData,
+} from "../components/ProdutosParceirosSection";
+import {
+  HomeScrollTickContext,
+  HomeVirtualizedListItem,
+} from "../components/HomeVirtualizedList";
 
 const isExpoGo =
   Constants.appOwnership === "expo" || Constants.executionEnvironment === "storeClient";
@@ -64,49 +71,8 @@ function useOptionalSpeechRecognitionEvent(eventName: string, listener: (event: 
 // 1. CONSTANTES E CONFIGURAÇÕES
 // ----------------------------------------------------
 
-const { width } = Dimensions.get("window");
-
 const CARD_MARGIN = 12;
-const CARD_WIDTH = (width - CARD_MARGIN * 3) / 2;
-
-const PRODUTOS_INICIAIS = 4;
-const PRODUTOS_POR_CARREGAMENTO = 8;
-const PRODUTOS_POR_ADCARD_LARGO = 4;
 const CATALOGO_CACHE_KEY = "catalogo_publico_cache_v1";
-
-interface ProdutoComEmpresa {
-  id: string;
-  descricao: string;
-  preco: string;
-  imagemUrl?: string;
-  palavrasChave?: string;
-  empresaId: string;
-  nomeEmpresa: string;
-  verificado?: boolean;
-  latitudeEmpresa?: number;
-  longitudeEmpresa?: number;
-  latitudeProduto?: number;
-  longitudeProduto?: number;
-  localizacaoDiferente?: boolean;
-  dataFinalOferta?: string;
-  enquantoDurarEstoque?: boolean;
-  destaque?: boolean;
-  categoria?: string;
-  isAd?: boolean;
-  unlike?: number;
-  like?: number;
-  ordemAleatoria?: number;
-}
-
-interface EmpresaData {
-  nomeEmpresa: string;
-  latitude?: number;
-  longitude?: number;
-  instagram?: string;
-  telefone?: string;
-  verificado?: boolean;
-  imagem?: string;
-}
 
 const categoriaImagens: { [key: string]: any } = {
   Alimentação: require("../../assets/categorias/alimentacao.png"),
@@ -220,7 +186,7 @@ function getProdutoLocation(
 }
 
 // ----------------------------------------------------
-// 2. COMPONENTE PRINCIPAL
+// 2. COMPONENTE PRINCIPAL (ORQUESTRADOR)
 // ----------------------------------------------------
 
 export default function HomeScreen() {
@@ -229,7 +195,6 @@ export default function HomeScreen() {
 
   const [ordenacaoManual, setOrdenacaoManual] = useState(false);
   const [produtosComEmpresa, setProdutosComEmpresa] = useState<ProdutoComEmpresa[]>([]);
-  const [quantidadeProdutosVisiveis, setQuantidadeProdutosVisiveis] = useState(PRODUTOS_INICIAIS);
   const [termoBusca, setTermoBusca] = useState("");
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string | null>(null);
   const [ordenarPorPreco, setOrdenarPorPreco] = useState(true);
@@ -261,28 +226,19 @@ export default function HomeScreen() {
   const [modalDimensoes, setModalDimensoes] = useState({ width: 0, height: 0 });
   const [produtoModal, setProdutoModal] = useState<ProdutoComEmpresa | null>(null);
   const [empresaDetalhesId, setEmpresaDetalhesId] = useState<string | null>(null);
+  const [resetVisualizacaoTick, setResetVisualizacaoTick] = useState(0);
+  const [scrollTick, setScrollTick] = useState(0);
+  const [destaquesListItems, setDestaquesListItems] = useState<HomeVirtualizedListItem[]>([]);
+  const [parceirosListItems, setParceirosListItems] = useState<HomeVirtualizedListItem[]>([]);
+  const [ofertasListItems, setOfertasListItems] = useState<HomeVirtualizedListItem[]>([]);
+  const [stickyHeader, setStickyHeader] = useState<React.ReactElement | null>(null);
 
   const mapRef = useRef<MapView>(null);
-  const listaRef = useRef<FlatList<any>>(null);
-  const listaViewportRef = useRef<View>(null);
+  const scrollViewRef = useRef<FlatList<HomeVirtualizedListItem>>(null);
   const categoriasScrollXRef = useRef(0);
   const painelFiltroForaDaTelaRef = useRef(false);
   const scrollOffsetYRef = useRef(0);
-  const stickyOffersHeaderEnabledRef = useRef(false);
-  const stickyOffersHeaderScreenYRef = useRef<number | null>(null);
-  const stickyOffersSectionBottomScreenYRef = useRef<number | null>(null);
-  const stickyOffersListTopScreenYRef = useRef<number | null>(null);
-  const stickyOffersHeaderOffsetRef = useRef<number | null>(null);
-  const stickyOffersSectionEndOffsetRef = useRef<number | null>(null);
-  const [stickyOffersHeader, setStickyOffersHeader] = useState<React.ReactNode | null>(null);
-  const [stickyOffersHeaderVisible, setStickyOffersHeaderVisible] = useState(false);
-  const stickyDestaquesHeaderEnabledRef = useRef(false);
-  const stickyDestaquesHeaderScreenYRef = useRef<number | null>(null);
-  const stickyDestaquesSectionBottomScreenYRef = useRef<number | null>(null);
-  const stickyDestaquesHeaderOffsetRef = useRef<number | null>(null);
-  const stickyDestaquesSectionEndOffsetRef = useRef<number | null>(null);
-  const [stickyDestaquesHeader, setStickyDestaquesHeader] = useState<React.ReactNode | null>(null);
-  const [stickyDestaquesHeaderVisible, setStickyDestaquesHeaderVisible] = useState(false);
+  const lastScrollTickOffsetRef = useRef(0);
 
   const filtrosVisiveis = mostrarFiltrosManual;
   const mostrarBotaoFiltro = !filtrosVisiveis || painelFiltroForaDaTela;
@@ -663,14 +619,6 @@ export default function HomeScreen() {
     return produtosComEmpresa.filter((produto) => produto.empresaId === empresaDetalhesId);
   }, [empresaDetalhesId, produtosComEmpresa]);
 
-  const tituloDaLista =
-    (termoBusca.length >= 3 && categoriaSelecionada) ||
-      (!(termoBusca.length >= 3) && categoriaSelecionada)
-      ? `Resultados da busca (${categoriaSelecionada})`
-      : termoBusca.length >= 3 && categoriaSelecionada === null
-        ? `Resultados da busca`
-        : "Veja todos os nossos produtos!";
-
   const produtosOrdenados = useMemo(() => {
     return [...produtosValidos].sort((a, b) => {
       const buscaAtiva = termosBusca.length > 0;
@@ -736,10 +684,6 @@ export default function HomeScreen() {
     userLocation,
   ]);
 
-  useEffect(() => {
-    setQuantidadeProdutosVisiveis(PRODUTOS_INICIAIS);
-  }, [termoBusca, categoriaSelecionada, ordenarPorPreco]);
-
   const produtosDestaqueNoticias = useMemo(
     () =>
       produtosOrdenados
@@ -751,9 +695,12 @@ export default function HomeScreen() {
         })),
     [produtosOrdenados, empresas]
   );
-  const destaquesStickyLayoutVersion = produtosDestaqueNoticias
+
+  const destaquesStickyLayoutVersion = `${produtosDestaqueNoticias
     .map((produto) => produto.id)
-    .join(",");
+    .join(",")}:${resetVisualizacaoTick}`;
+
+  const stickyOffersLayoutVersion = `${filtrosVisiveis}:${alturaPainelFiltro}:${resetVisualizacaoTick}`;
 
   const handleDestaquePress = useCallback(
     (produto: any) => {
@@ -765,16 +712,6 @@ export default function HomeScreen() {
     [produtosComEmpresa, handleImagePress]
   );
 
-  const handleDestaqueVerNoMapa = useCallback(
-    (produto: any) => {
-      const produtoCompleto = produtosComEmpresa.find((item) => item.id === produto.id);
-      if (produtoCompleto) {
-        handleVerNoMapa(produtoCompleto);
-      }
-    },
-    [produtosComEmpresa, handleVerNoMapa]
-  );
-
   const openExternalMap = (lat: number, lon: number, label: string) => {
     const url = Platform.select({
       ios: `maps:0,0?q=${lat},${lon}(${label})`,
@@ -784,96 +721,6 @@ export default function HomeScreen() {
       Linking.openURL(`http://maps.google.com/maps?q=${lat},${lon}`)
     );
   };
-
-  const renderProduto = useCallback(
-    (item: ProdutoComEmpresa) => {
-      const emp = empresas[item.empresaId];
-      if (!emp) return null;
-      return (
-        <ProdutoCard
-          produto={item}
-          empresaInfo={emp}
-          userLocation={userLocation}
-          deviceId={deviceId}
-          votarProduto={votarProduto}
-          handleVerNoMapa={handleVerNoMapa}
-          openInstagramProfile={openInstagramProfile}
-          openWhatsApp={openWhatsApp}
-          onImagePress={handleImagePress}
-          cardStyle={styles.produtoCardGrade}
-        />
-      );
-    },
-    [
-      empresas,
-      userLocation,
-      deviceId,
-      handleImagePress,
-      votarProduto,
-      handleVerNoMapa,
-      openInstagramProfile,
-      openWhatsApp,
-    ]
-  );
-
-  const produtosVisiveis = useMemo(
-    () => produtosOrdenados.slice(0, quantidadeProdutosVisiveis),
-    [produtosOrdenados, quantidadeProdutosVisiveis]
-  );
-
-  const linhasGradeProdutos = useMemo(() => {
-    const linhas: Array<{ key: string; produtos: ProdutoComEmpresa[]; isAd?: boolean }> = [];
-    let parAtual: ProdutoComEmpresa[] = [];
-
-    const flushPar = () => {
-      if (parAtual.length === 0) return;
-      linhas.push({ key: `linha_${parAtual[0].id}`, produtos: [...parAtual] });
-      parAtual = [];
-    };
-
-    produtosVisiveis.forEach((produto, index) => {
-      parAtual.push(produto);
-      if (parAtual.length === 2) flushPar();
-
-      if ((index + 1) % PRODUTOS_POR_ADCARD_LARGO === 0) {
-        flushPar();
-        linhas.push({ key: `ad_${produto.id}`, produtos: [], isAd: true });
-      }
-    });
-
-    flushPar();
-    return linhas;
-  }, [produtosVisiveis]);
-
-  const stickyOffersLayoutVersion =
-    `${linhasGradeProdutos.length}:${filtrosVisiveis}:${alturaPainelFiltro}`;
-
-  const existemMaisProdutos = quantidadeProdutosVisiveis < produtosOrdenados.length;
-
-  const carregarMaisProdutos = useCallback(() => {
-    setQuantidadeProdutosVisiveis((quantidadeAtual) =>
-      Math.min(quantidadeAtual + PRODUTOS_POR_CARREGAMENTO, produtosOrdenados.length)
-    );
-  }, [produtosOrdenados.length]);
-
-  const renderLinhaGrade = useCallback(
-    ({ item }: { item: { key: string; produtos: ProdutoComEmpresa[]; isAd?: boolean } }) => {
-      if (item.isAd) {
-        return <AdCardLargo key={item.key} />;
-      }
-
-      return (
-        <View key={item.key} style={styles.linhaGradeProdutos}>
-          {item.produtos.map((produto) => (
-            <View key={produto.id} style={styles.celulaGradeProduto}>
-              {renderProduto(produto)}
-            </View>
-          ))}
-        </View>
-      );
-    },
-    [renderProduto]
-  );
 
   const handleLogout = useCallback(async () => {
     try {
@@ -949,141 +796,23 @@ export default function HomeScreen() {
   const handleBotaoFiltro = useCallback(() => {
     if (filtrosVisiveis && painelFiltroForaDaTela) {
       setMostrarFiltrosManual(true);
-      listaRef.current?.scrollToOffset({ offset: 0, animated: true });
+      setResetVisualizacaoTick((tick) => tick + 1);
+      scrollViewRef.current?.scrollToOffset({ offset: 0, animated: true });
       return;
     }
 
     setMostrarFiltrosManual((prev) => !prev);
   }, [filtrosVisiveis, painelFiltroForaDaTela]);
 
-  const atualizarVisibilidadeHeaderOfertas = useCallback(() => {
-    const headerOffset = stickyOffersHeaderOffsetRef.current;
-    const sectionEndOffset = stickyOffersSectionEndOffsetRef.current;
-    const shouldShow =
-      stickyOffersHeaderEnabledRef.current &&
-      headerOffset !== null &&
-      sectionEndOffset !== null &&
-      scrollOffsetYRef.current >= headerOffset &&
-      scrollOffsetYRef.current < sectionEndOffset;
-
-    setStickyOffersHeaderVisible((visible) => (visible === shouldShow ? visible : shouldShow));
-  }, []);
-
-  const atualizarLimitesHeaderOfertas = useCallback(() => {
-    const listTopScreenY = stickyOffersListTopScreenYRef.current;
-    const headerScreenY = stickyOffersHeaderScreenYRef.current;
-    const sectionBottomScreenY = stickyOffersSectionBottomScreenYRef.current;
-
-    if (listTopScreenY === null || headerScreenY === null || sectionBottomScreenY === null) {
-      return;
-    }
-
-    stickyOffersHeaderOffsetRef.current =
-      scrollOffsetYRef.current + headerScreenY - listTopScreenY;
-    stickyOffersSectionEndOffsetRef.current =
-      scrollOffsetYRef.current + sectionBottomScreenY - listTopScreenY;
-    atualizarVisibilidadeHeaderOfertas();
-  }, [atualizarVisibilidadeHeaderOfertas]);
-
-  const atualizarVisibilidadeHeaderDestaques = useCallback(() => {
-    const headerOffset = stickyDestaquesHeaderOffsetRef.current;
-    const sectionEndOffset = stickyDestaquesSectionEndOffsetRef.current;
-    const shouldShow =
-      stickyDestaquesHeaderEnabledRef.current &&
-      headerOffset !== null &&
-      sectionEndOffset !== null &&
-      scrollOffsetYRef.current >= headerOffset &&
-      scrollOffsetYRef.current < sectionEndOffset;
-
-    setStickyDestaquesHeaderVisible((visible) => (visible === shouldShow ? visible : shouldShow));
-  }, []);
-
-  const atualizarLimitesHeaderDestaques = useCallback(() => {
-    const listTopScreenY = stickyOffersListTopScreenYRef.current;
-    const headerScreenY = stickyDestaquesHeaderScreenYRef.current;
-    const sectionBottomScreenY = stickyDestaquesSectionBottomScreenYRef.current;
-
-    if (listTopScreenY === null || headerScreenY === null || sectionBottomScreenY === null) {
-      return;
-    }
-
-    stickyDestaquesHeaderOffsetRef.current =
-      scrollOffsetYRef.current + headerScreenY - listTopScreenY;
-    stickyDestaquesSectionEndOffsetRef.current =
-      scrollOffsetYRef.current + sectionBottomScreenY - listTopScreenY;
-    atualizarVisibilidadeHeaderDestaques();
-  }, [atualizarVisibilidadeHeaderDestaques]);
-
-  const handleStickyOffersHeaderChange = useCallback(
-    (header: React.ReactNode | null) => {
-      stickyOffersHeaderEnabledRef.current = header !== null;
-      setStickyOffersHeader(header);
-
-      if (!header) {
-        stickyOffersHeaderScreenYRef.current = null;
-        stickyOffersSectionBottomScreenYRef.current = null;
-        stickyOffersHeaderOffsetRef.current = null;
-        stickyOffersSectionEndOffsetRef.current = null;
-        setStickyOffersHeaderVisible(false);
-        return;
-      }
-
-      atualizarVisibilidadeHeaderOfertas();
-    },
-    [atualizarVisibilidadeHeaderOfertas]
-  );
-
-  const handleStickyOffersHeaderPosition = useCallback(
-    (headerY: number, sectionBottomY: number) => {
-      stickyOffersHeaderScreenYRef.current = headerY;
-      stickyOffersSectionBottomScreenYRef.current = sectionBottomY;
-      atualizarLimitesHeaderOfertas();
-    },
-    [atualizarLimitesHeaderOfertas]
-  );
-
-  const handleStickyDestaquesHeaderChange = useCallback(
-    (header: React.ReactNode | null) => {
-      stickyDestaquesHeaderEnabledRef.current = header !== null;
-      setStickyDestaquesHeader(header);
-
-      if (!header) {
-        stickyDestaquesHeaderScreenYRef.current = null;
-        stickyDestaquesSectionBottomScreenYRef.current = null;
-        stickyDestaquesHeaderOffsetRef.current = null;
-        stickyDestaquesSectionEndOffsetRef.current = null;
-        setStickyDestaquesHeaderVisible(false);
-        return;
-      }
-
-      atualizarVisibilidadeHeaderDestaques();
-    },
-    [atualizarVisibilidadeHeaderDestaques]
-  );
-
-  const handleStickyDestaquesHeaderPosition = useCallback(
-    (headerY: number, sectionBottomY: number) => {
-      stickyDestaquesHeaderScreenYRef.current = headerY;
-      stickyDestaquesSectionBottomScreenYRef.current = sectionBottomY;
-      atualizarLimitesHeaderDestaques();
-    },
-    [atualizarLimitesHeaderDestaques]
-  );
-
-  const handleListaViewportLayout = useCallback(() => {
-    listaViewportRef.current?.measureInWindow((_x, y) => {
-      stickyOffersListTopScreenYRef.current = y;
-      atualizarLimitesHeaderOfertas();
-      atualizarLimitesHeaderDestaques();
-    });
-  }, [atualizarLimitesHeaderDestaques, atualizarLimitesHeaderOfertas]);
-
   const handleScrollLista = useCallback(
     (event: any) => {
       const offsetY = event.nativeEvent.contentOffset.y ?? 0;
       scrollOffsetYRef.current = offsetY;
-      atualizarVisibilidadeHeaderOfertas();
-      atualizarVisibilidadeHeaderDestaques();
+
+      if (Math.abs(offsetY - lastScrollTickOffsetRef.current) >= 180) {
+        lastScrollTickOffsetRef.current = offsetY;
+        setScrollTick((tick) => tick + 1);
+      }
 
       if (!filtrosVisiveis) {
         if (!painelFiltroForaDaTelaRef.current) {
@@ -1101,12 +830,241 @@ export default function HomeScreen() {
         setPainelFiltroForaDaTela(foraDaTela);
       }
     },
+    [filtrosVisiveis, alturaPainelFiltro]
+  );
+
+  const filtrosPanel = useMemo(
+    () =>
+      filtrosVisiveis ? (
+        <View
+          style={styles.filtrosPanel}
+          onLayout={(event) => {
+            const novaAltura = event.nativeEvent.layout.height;
+            if (novaAltura !== alturaPainelFiltro) {
+              setAlturaPainelFiltro(novaAltura);
+            }
+          }}
+        >
+          <View style={styles.ordenacaoContainer}>
+            <Text style={{ color: "#063494", fontWeight: "bold" }}>Ordenar por:</Text>
+            <Text
+              style={[styles.ordenacaoText, !ordenarPorPreco && styles.ordenacaoTextActive]}
+            >
+              Proximidade
+            </Text>
+            <Switch
+              value={ordenarPorPreco}
+              onValueChange={(value) => {
+                setOrdenarPorPreco(value);
+                setOrdenacaoManual(true);
+              }}
+              thumbColor={BRAND_COLORS.white}
+              trackColor={{ false: BRAND_COLORS.border, true: BRAND_COLORS.border }}
+            />
+            <Text
+              style={[styles.ordenacaoText, ordenarPorPreco && styles.ordenacaoTextActive]}
+            >
+              Menor Preço
+            </Text>
+          </View>
+
+          <View style={styles.categoriasContainer}>
+            <View style={styles.categoriasScrollWrapper}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoriasGrid}
+                scrollEventThrottle={16}
+                onScroll={(event) => {
+                  const scrollX = event.nativeEvent.contentOffset.x;
+                  categoriasScrollXRef.current = scrollX;
+                  atualizarDicasCategorias(
+                    scrollX,
+                    larguraConteudoCategorias,
+                    larguraViewportCategorias
+                  );
+                }}
+                onLayout={(event) => {
+                  const largura = event.nativeEvent.layout.width;
+                  setLarguraViewportCategorias(largura);
+                  atualizarDicasCategorias(
+                    categoriasScrollXRef.current,
+                    larguraConteudoCategorias,
+                    largura
+                  );
+                }}
+                onContentSizeChange={(contentWidth) => {
+                  setLarguraConteudoCategorias(contentWidth);
+                  atualizarDicasCategorias(
+                    categoriasScrollXRef.current,
+                    contentWidth,
+                    larguraViewportCategorias
+                  );
+                }}
+              >
+                {categorias.map((cat) => (
+                  <View key={cat.nome} style={styles.categoriaItem}>
+                    <TouchableOpacity
+                      style={[
+                        styles.categoriaBotaoRedondo,
+                        categoriaSelecionada === cat.nome && styles.categoriaBotaoSelecionado,
+                      ]}
+                      onPress={() =>
+                        setCategoriaSelecionada(
+                          cat.nome === categoriaSelecionada ? null : cat.nome
+                        )
+                      }
+                    >
+                      <Image
+                        source={categoriaImagens[cat.nome]}
+                        style={styles.categoriaImagem}
+                        resizeMode="contain"
+                      />
+                    </TouchableOpacity>
+                    <Text
+                      style={[
+                        styles.categoriaLegenda,
+                        categoriaSelecionada === cat.nome &&
+                          styles.categoriaLegendaSelecionada,
+                      ]}
+                    >
+                      {cat.nome}
+                    </Text>
+                    {categoriaSelecionada === cat.nome && (
+                      <View style={styles.categoriaSelecionadaIndicador} />
+                    )}
+                  </View>
+                ))}
+              </ScrollView>
+
+              {mostrarDicaEsquerda && (
+                <View
+                  pointerEvents="none"
+                  style={[styles.categoriaHintSide, styles.categoriaHintLeft]}
+                >
+                  <LinearGradient
+                    colors={["rgba(248, 250, 255, 0.96)", "rgba(248, 250, 255, 0)"]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.categoriaFade}
+                  />
+                  <View style={styles.categoriaArrowBubble}>
+                    <Feather name="chevron-left" size={14} color={BRAND_COLORS.primaryDark} />
+                  </View>
+                </View>
+              )}
+
+              {mostrarDicaDireita && (
+                <View
+                  pointerEvents="none"
+                  style={[styles.categoriaHintSide, styles.categoriaHintRight]}
+                >
+                  <LinearGradient
+                    colors={["rgba(248, 250, 255, 0)", "rgba(248, 250, 255, 0.96)"]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.categoriaFade}
+                  />
+                  <View style={styles.categoriaArrowBubble}>
+                    <Feather name="chevron-right" size={14} color={BRAND_COLORS.primaryDark} />
+                  </View>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+      ) : null,
     [
-      atualizarVisibilidadeHeaderDestaques,
-      atualizarVisibilidadeHeaderOfertas,
-      filtrosVisiveis,
+      atualizarDicasCategorias,
       alturaPainelFiltro,
+      categoriaSelecionada,
+      filtrosVisiveis,
+      larguraConteudoCategorias,
+      larguraViewportCategorias,
+      mostrarDicaDireita,
+      mostrarDicaEsquerda,
+      ordenarPorPreco,
     ]
+  );
+
+  const handleDestaquesItemsChange = useCallback((items: HomeVirtualizedListItem[]) => {
+    setDestaquesListItems((current) => (current === items ? current : items));
+  }, []);
+  const handleParceirosItemsChange = useCallback((items: HomeVirtualizedListItem[]) => {
+    setParceirosListItems((current) => (current === items ? current : items));
+  }, []);
+  const handleOfertasItemsChange = useCallback((items: HomeVirtualizedListItem[]) => {
+    setOfertasListItems((current) => (current === items ? current : items));
+  }, []);
+
+  const empresasListItems = useMemo<HomeVirtualizedListItem[]>(
+    () =>
+      produtosOrdenados.length > 0
+        ? [
+            {
+              key: "empresas-destaque",
+              element: (
+                <View style={styles.rodapeSecoes}>
+                  <EmpresasDestaque empresas={empresas} onEmpresaPress={handleAbrirEmpresa} />
+                </View>
+              ),
+            },
+          ]
+        : [],
+    [empresas, handleAbrirEmpresa, produtosOrdenados.length]
+  );
+
+  const homeListItems = useMemo(
+    () => [
+      ...destaquesListItems,
+      ...parceirosListItems,
+      ...ofertasListItems,
+      ...empresasListItems,
+    ],
+    [destaquesListItems, empresasListItems, ofertasListItems, parceirosListItems]
+  );
+
+  const homeListItemsRef = useRef(homeListItems);
+  homeListItemsRef.current = homeListItems;
+
+  const handleViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken<HomeVirtualizedListItem>[] }) => {
+      const visibleIndices: number[] = [];
+      for (const item of viewableItems) {
+        if (item.isViewable && item.index !== null) {
+          visibleIndices.push(item.index);
+        }
+      }
+      if (visibleIndices.length === 0) {
+        setStickyHeader(null);
+        return;
+      }
+
+      const firstVisibleIndex = Math.min(...visibleIndices);
+      const items = homeListItemsRef.current;
+      for (let index = firstVisibleIndex; index >= 0; index -= 1) {
+        const sectionHeader = items[index];
+        if (!sectionHeader?.sectionHeader) continue;
+
+        setStickyHeader(
+          visibleIndices.includes(index) ? null : sectionHeader.stickyHeader ?? null
+        );
+        return;
+      }
+
+      setStickyHeader(null);
+    },
+    []
+  );
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 1 }).current;
+
+  const renderHomeListItem = useCallback(
+    ({ item }: { item: HomeVirtualizedListItem }) => item.element,
+    []
+  );
+  const keyExtractorHomeListItem = useCallback(
+    (item: HomeVirtualizedListItem) => item.key,
+    []
   );
 
   return (
@@ -1136,7 +1094,10 @@ export default function HomeScreen() {
                   style={styles.searchIcon}
                 />
                 <TextInput
-                  style={[styles.inputBuscaOverlay, termoBusca.length > 0 && styles.inputBuscaComLimpar]}
+                  style={[
+                    styles.inputBuscaOverlay,
+                    termoBusca.length > 0 && styles.inputBuscaComLimpar,
+                  ]}
                   placeholder="Busque produtos ou serviços..."
                   value={termoBusca}
                   onChangeText={setTermoBusca}
@@ -1191,249 +1152,74 @@ export default function HomeScreen() {
         {loadingInicial ? (
           <ActivityIndicator size="large" color={BRAND_COLORS.primary} style={{ marginTop: 30 }} />
         ) : (
-          <View
-            ref={listaViewportRef}
-            style={styles.listaViewport}
-            onLayout={handleListaViewportLayout}
-          >
-            <FlatList
-              ref={listaRef}
-              data={linhasGradeProdutos}
-              keyExtractor={(item) => item.key}
-              renderItem={renderLinhaGrade}
-              ListFooterComponent={
-                <View style={styles.rodapeProdutos}>
-                  {produtosVisiveis.length > 0 && existemMaisProdutos && (
-                    <TouchableOpacity
-                      style={styles.verMaisButton}
-                      onPress={carregarMaisProdutos}
-                      activeOpacity={0.85}
-                    >
-                      <Text style={styles.verMaisButtonText}>Ver mais</Text>
-                    </TouchableOpacity>
-                  )}
+          <View style={styles.listaViewport}>
+            <HomeScrollTickContext.Provider value={scrollTick}>
+              <FlatList
+                ref={scrollViewRef}
+                style={styles.productList}
+                contentContainerStyle={styles.scrollContent}
+                data={homeListItems}
+                keyExtractor={keyExtractorHomeListItem}
+                renderItem={renderHomeListItem}
+                ListHeaderComponent={filtrosPanel}
+                initialNumToRender={5}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                removeClippedSubviews={false}
+                onScroll={handleScrollLista}
+                scrollEventThrottle={24}
+                showsVerticalScrollIndicator={false}
+                onViewableItemsChanged={handleViewableItemsChanged}
+                viewabilityConfig={viewabilityConfig}
+              />
+            </HomeScrollTickContext.Provider>
 
-                  <OfertasWebSection
-                    key="ofertas-web-section"
-                    termoBusca={termoBusca}
-                    categoriaSelecionada={categoriaSelecionada}
-                    userLocation={userLocation}
-                    ordenarPorPreco={ordenarPorPreco}
-                    ordenacaoManual={ordenacaoManual}
-                    onVerNoMapa={handleVerNoMapaWeb}
-                    onReivindicarLoja={handleReivindicarLoja}
-                    onStickyHeaderChange={handleStickyOffersHeaderChange}
-                    onStickyHeaderPosition={handleStickyOffersHeaderPosition}
-                    stickyLayoutVersion={stickyOffersLayoutVersion}
-                  />
-
-                  {produtosVisiveis.length > 0 && (
-                    <EmpresasDestaque empresas={empresas} onEmpresaPress={handleAbrirEmpresa} />
-                  )}
-                </View>
-              }
-              style={styles.productList}
-              contentContainerStyle={styles.flatListContent}
-              onScroll={handleScrollLista}
-              scrollEventThrottle={24}
-              showsVerticalScrollIndicator={false}
-              ListHeaderComponent={
-                <>
-                  {filtrosVisiveis && (
-                    <View
-                      style={styles.filtrosPanel}
-                      onLayout={(event) => {
-                        const novaAltura = event.nativeEvent.layout.height;
-                        if (novaAltura !== alturaPainelFiltro) {
-                          setAlturaPainelFiltro(novaAltura);
-                        }
-                      }}
-                    >
-                    {/* Ordenação */}
-                    <View style={styles.ordenacaoContainer}>
-                      <Text style={{ color: "#063494", fontWeight: "bold" }}>Ordenar por:</Text>
-                      <Text
-                        style={[
-                          styles.ordenacaoText,
-                          !ordenarPorPreco && styles.ordenacaoTextActive,
-                        ]}
-                      >
-                        Proximidade
-                      </Text>
-                      <Switch
-                        value={ordenarPorPreco}
-                        onValueChange={(v) => {
-                          setOrdenarPorPreco(v);
-                          setOrdenacaoManual(true);
-                        }}
-                        thumbColor={BRAND_COLORS.white}
-                        trackColor={{ false: BRAND_COLORS.border, true: BRAND_COLORS.border }}
-                      />
-                      <Text
-                        style={[
-                          styles.ordenacaoText,
-                          ordenarPorPreco && styles.ordenacaoTextActive,
-                        ]}
-                      >
-                        Menor Preço
-                      </Text>
-                    </View>
-
-                    {/* Categorias */}
-                    <View style={styles.categoriasContainer}>
-                      <View style={styles.categoriasScrollWrapper}>
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={styles.categoriasGrid}
-                          scrollEventThrottle={16}
-                          onScroll={(event) => {
-                            const scrollX = event.nativeEvent.contentOffset.x;
-                            categoriasScrollXRef.current = scrollX;
-                            atualizarDicasCategorias(
-                              scrollX,
-                              larguraConteudoCategorias,
-                              larguraViewportCategorias
-                            );
-                          }}
-                          onLayout={(event) => {
-                            const largura = event.nativeEvent.layout.width;
-                            setLarguraViewportCategorias(largura);
-                            atualizarDicasCategorias(
-                              categoriasScrollXRef.current,
-                              larguraConteudoCategorias,
-                              largura
-                            );
-                          }}
-                          onContentSizeChange={(contentWidth) => {
-                            setLarguraConteudoCategorias(contentWidth);
-                            atualizarDicasCategorias(
-                              categoriasScrollXRef.current,
-                              contentWidth,
-                              larguraViewportCategorias
-                            );
-                          }}
-                        >
-                          {categorias.map((cat) => (
-                            <View key={cat.nome} style={styles.categoriaItem}>
-                              <TouchableOpacity
-                                style={[
-                                  styles.categoriaBotaoRedondo,
-                                  categoriaSelecionada === cat.nome &&
-                                  styles.categoriaBotaoSelecionado,
-                                ]}
-                                onPress={() =>
-                                  setCategoriaSelecionada(
-                                    cat.nome === categoriaSelecionada ? null : cat.nome
-                                  )
-                                }
-                              >
-                                <Image
-                                  source={categoriaImagens[cat.nome]}
-                                  style={styles.categoriaImagem}
-                                  resizeMode="contain"
-                                />
-                              </TouchableOpacity>
-                              <Text
-                                style={[
-                                  styles.categoriaLegenda,
-                                  categoriaSelecionada === cat.nome &&
-                                  styles.categoriaLegendaSelecionada,
-                                ]}
-                              >
-                                {cat.nome}
-                              </Text>
-                              {categoriaSelecionada === cat.nome && (
-                                <View style={styles.categoriaSelecionadaIndicador} />
-                              )}
-                            </View>
-                          ))}
-                        </ScrollView>
-
-                        {mostrarDicaEsquerda && (
-                          <View
-                            pointerEvents="none"
-                            style={[styles.categoriaHintSide, styles.categoriaHintLeft]}
-                          >
-                            <LinearGradient
-                              colors={["rgba(248, 250, 255, 0.96)", "rgba(248, 250, 255, 0)"]}
-                              start={{ x: 0, y: 0.5 }}
-                              end={{ x: 1, y: 0.5 }}
-                              style={styles.categoriaFade}
-                            />
-                            <View style={styles.categoriaArrowBubble}>
-                              <Feather
-                                name="chevron-left"
-                                size={14}
-                                color={BRAND_COLORS.primaryDark}
-                              />
-                            </View>
-                          </View>
-                        )}
-
-                        {mostrarDicaDireita && (
-                          <View
-                            pointerEvents="none"
-                            style={[styles.categoriaHintSide, styles.categoriaHintRight]}
-                          >
-                            <LinearGradient
-                              colors={["rgba(248, 250, 255, 0)", "rgba(248, 250, 255, 0.96)"]}
-                              start={{ x: 0, y: 0.5 }}
-                              end={{ x: 1, y: 0.5 }}
-                              style={styles.categoriaFade}
-                            />
-                            <View style={styles.categoriaArrowBubble}>
-                              <Feather
-                                name="chevron-right"
-                                size={14}
-                                color={BRAND_COLORS.primaryDark}
-                              />
-                            </View>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-                    </View>
-                  )}
-
-                  <DestaquesNoticias
-                    produtos={produtosDestaqueNoticias}
-                    onProdutoPress={handleDestaquePress}
-                    onVerNoMapa={handleDestaqueVerNoMapa}
-                    onInstagram={openInstagramProfile}
-                    onWhatsApp={openWhatsApp}
-                    userLocation={userLocation}
-                    onStickyHeaderChange={handleStickyDestaquesHeaderChange}
-                    onStickyHeaderPosition={handleStickyDestaquesHeaderPosition}
-                    stickyLayoutVersion={destaquesStickyLayoutVersion}
-                  />
-                  <Text style={styles.listTitle}>{tituloDaLista}</Text>
-                </>
-              }
-              ListEmptyComponent={
-                <View>
-                  <Text style={styles.mensagemNenhumResultado}>
-                    Nenhum produto cadastrado diretamente por lojas parceiras.
-                  </Text>
-                </View>
-              }
-            />
-            {stickyDestaquesHeaderVisible && stickyDestaquesHeader && (
-              <View
-                pointerEvents="box-none"
-                style={styles.stickyDestaquesHeaderContainer}
-              >
-                {stickyDestaquesHeader}
+            {stickyHeader && (
+              <View pointerEvents="box-none" style={styles.stickyHeaderOverlay}>
+                {stickyHeader}
               </View>
             )}
-            {stickyOffersHeaderVisible && stickyOffersHeader && (
-              <View
-                pointerEvents="box-none"
-                style={styles.stickyOffersHeaderContainer}
-              >
-                {stickyOffersHeader}
-              </View>
-            )}
+
+            <View style={styles.virtualizedControllers}>
+              <DestaquesNoticias
+                produtos={produtosDestaqueNoticias}
+                onProdutoPress={handleDestaquePress}
+                userLocation={userLocation}
+                stickyLayoutVersion={destaquesStickyLayoutVersion}
+                onVirtualizedItemsChange={handleDestaquesItemsChange}
+              />
+
+              <ProdutosParceirosSection
+                produtos={produtosOrdenados}
+                empresas={empresas}
+                termoBusca={termoBusca}
+                categoriaSelecionada={categoriaSelecionada}
+                ordenarPorPreco={ordenarPorPreco}
+                userLocation={userLocation}
+                deviceId={deviceId ?? null}
+                onVotarProduto={votarProduto}
+                onVerNoMapa={handleVerNoMapa}
+                onOpenInstagram={openInstagramProfile}
+                onOpenWhatsApp={openWhatsApp}
+                onImagePress={handleImagePress}
+                stickyLayoutVersion={`${filtrosVisiveis}:${alturaPainelFiltro}:${resetVisualizacaoTick}`}
+                onVirtualizedItemsChange={handleParceirosItemsChange}
+              />
+
+              <OfertasWebSection
+                key="ofertas-web-section"
+                termoBusca={termoBusca}
+                categoriaSelecionada={categoriaSelecionada}
+                userLocation={userLocation}
+                ordenarPorPreco={ordenarPorPreco}
+                ordenacaoManual={ordenacaoManual}
+                onVerNoMapa={handleVerNoMapaWeb}
+                onReivindicarLoja={handleReivindicarLoja}
+                stickyLayoutVersion={stickyOffersLayoutVersion}
+                onVirtualizedItemsChange={handleOfertasItemsChange}
+              />
+            </View>
+
           </View>
         )}
 
@@ -1603,9 +1389,9 @@ export default function HomeScreen() {
               const distanciaModal =
                 userLocation && location
                   ? calcularDistancia(userLocation, {
-                    latitude: location.latitude,
-                    longitude: location.longitude,
-                  })
+                      latitude: location.latitude,
+                      longitude: location.longitude,
+                    })
                   : null;
               if (!location) return null;
               return (
@@ -1654,15 +1440,14 @@ const styles = StyleSheet.create({
     flex: 1,
     position: "relative",
   },
-  stickyOffersHeaderContainer: {
+  virtualizedControllers: {
     position: "absolute",
     top: 0,
     left: 0,
-    right: 0,
-    zIndex: 20,
-    elevation: 8,
+    width: 0,
+    height: 0,
   },
-  stickyDestaquesHeaderContainer: {
+  stickyHeaderOverlay: {
     position: "absolute",
     top: 0,
     left: 0,
@@ -1849,60 +1634,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  listTitle: {
-    marginHorizontal: 12,
-    marginBottom: 8,
-    marginTop: 20,
-    color: "#063494",
-    fontSize: 18,
-    fontWeight: "800",
-  },
   productList: { flex: 1 },
-  flatListContent: {
+  scrollContent: {
     paddingHorizontal: CARD_MARGIN,
     paddingBottom: 12,
   },
-  rodapeProdutos: {
+  rodapeSecoes: {
     paddingTop: 4,
     paddingBottom: 12,
-  },
-  verMaisButton: {
-    minHeight: 46,
-    marginTop: 4,
-    borderRadius: 10,
-    backgroundColor: BRAND_COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  verMaisButtonText: {
-    color: BRAND_COLORS.white,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  linhaGradeProdutos: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-  celulaGradeProduto: {
-    width: CARD_WIDTH,
-  },
-  produtoCardGrade: {
-    width: "100%",
-    marginHorizontal: 0,
-    marginBottom: 0,
-  },
-  mensagemNenhumResultado: {
-    textAlign: "center",
-    marginTop: 20,
-    fontStyle: "italic",
-    color: BRAND_COLORS.textMuted,
-    fontSize: 15,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    alignSelf: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
   },
   mapOverlayContainer: {
     position: "absolute",
