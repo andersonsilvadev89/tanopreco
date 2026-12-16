@@ -125,13 +125,13 @@ function DestaquesNoticiasComponent({
         });
       }
 
-      if (inicio + 4 < produtosVerticaisVisiveis.length) {
+      if (inicio + 4 < produtosLimitados.length) {
         linhas.push({ type: "ad", id: `ad-${bloco[bloco.length - 1].id}` });
       }
     }
 
     return linhas;
-  }, [produtosVerticaisVisiveis]);
+  }, [produtosLimitados.length, produtosVerticaisVisiveis]);
 
   const renderProdutoCard = useCallback(
     (produto: ProdutoDestaque, vertical = false) => (

@@ -456,13 +456,13 @@ export function OfertasWebSection({
         });
       }
 
-      if (inicio + 4 < ofertasVerticaisVisiveis.length) {
+      if (inicio + 4 < ofertasLimitadas.length) {
         linhas.push({ type: "ad", id: `ad-${bloco[bloco.length - 1].id}` });
       }
     }
 
     return linhas;
-  }, [ofertasVerticaisVisiveis]);
+  }, [ofertasLimitadas.length, ofertasVerticaisVisiveis]);
 
   const abrirLinkExterno = async (url: string, ehInstagram: boolean) => {
     try {
